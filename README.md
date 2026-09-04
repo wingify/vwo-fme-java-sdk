@@ -23,8 +23,12 @@ Install dependencies using `mvn install`
 
 Add below Maven dependency in your project.
 
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
 
-```java
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
+```xml
 <dependency>
     <groupId>com.vwo.sdk</groupId>
     <artifactId>vwo-fme-java-sdk</artifactId>
@@ -32,14 +36,36 @@ Add below Maven dependency in your project.
 </dependency>
 ```
 
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```xml
+<dependency>
+    <groupId>com.wingify.sdk</groupId>
+    <artifactId>wingify-fme-java-sdk</artifactId>
+    <version>LATEST</version>
+</dependency>
+```
+
+</details>
+
 ## Basic Usage Example
 
 The following example demonstrates initializing the SDK with a VWO account ID and SDK key, setting a user context, checking if a feature flag is enabled, and tracking a custom event.
- ```java
- import com.vwo.VWO;
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
+```java
+import com.vwo.VWO;
 import com.vwo.models.user.VWOContext;
 import com.vwo.models.user.GetFlag;
 import com.vwo.models.user.VWOInitOptions;
+import java.util.HashMap;
 import java.util.Map;
 
 public class VWOExample {
@@ -69,19 +95,74 @@ public class VWOExample {
         Map<String, Boolean> trackResponse = vwoInstance.trackEvent("event_name", context);
         System.out.println("Event tracked: " + trackResponse);
 
-        // Set multiple custom attributes 
+        // Set multiple custom attributes
         Map<String, Object> attributeMap = new HashMap<>();
         attributeMap.put("attribute-name", "attribute-value");
         vwoInstance.setAttribute(attributeMap, context);
     }
 }
- ```
+```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+import com.wingify.Wingify;
+import com.wingify.models.user.WingifyUserContext;
+import com.wingify.models.user.GetFlag;
+import com.wingify.models.user.WingifyInitOptions;
+import java.util.HashMap;
+import java.util.Map;
+
+public class WingifyExample {
+    public static void main(String[] args) {
+        // Initialize Wingify SDK with your account details
+        WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+        wingifyInitOptions.setSdkKey("32-alpha-numeric-sdk-key"); // Replace with your SDK key
+        wingifyInitOptions.setAccountId(123456); // Replace with your account ID
+
+        // Initialize Wingify instance
+        Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+
+        // Create user context
+        WingifyUserContext context = new WingifyUserContext();
+        context.setId("unique_user_id"); // Set a unique user identifier
+
+        // Check if a feature flag is enabled
+        GetFlag getFlag = wingifyInstance.getFlag("feature_key", context);
+        Boolean isFeatureEnabled = getFlag.isEnabled();
+        System.out.println("Is feature enabled? " + isFeatureEnabled);
+
+        // Get a variable value with a default fallback
+        String variableValue = (String) getFlag.getVariable("feature_variable", "default_value");
+        System.out.println("Variable value: " + variableValue);
+
+        // Track a custom event
+        Map<String, Boolean> trackResponse = wingifyInstance.trackEvent("event_name", context);
+        System.out.println("Event tracked: " + trackResponse);
+
+        // Set multiple custom attributes
+        Map<String, Object> attributeMap = new HashMap<>();
+        attributeMap.put("attribute-name", "attribute-value");
+        wingifyInstance.setAttribute(attributeMap, context);
+    }
+}
+```
+
+</details>
 
 ## UUID Generation
 
 The VWO SDK provides a utility function to generate usage-neutral, deterministic UUIDs based on the user ID and account ID. This can be useful for consistent user identification across different systems or for pre-generating UUIDs.
 
 This function does not require the SDK to be initialized.
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 import com.vwo.VWO;
@@ -93,11 +174,28 @@ String uuid = VWO.getUUID(userId, accountId);
 System.out.println("Generated UUID: " + uuid);
 ```
 
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+import com.wingify.Wingify;
+
+String userId = "user123";
+String accountId = "account456";
+
+String uuid = Wingify.getUUID(userId, accountId);
+System.out.println("Generated UUID: " + uuid);
+```
+
+</details>
+
 The function returns a UUID string without dashes in uppercase format, or `null` if invalid input is provided.
 
 ## Advanced Configuration Options
 
-To customize the SDK further, additional parameters can be passed to the `init()` API using the `VWOInitOptions` object. Here’s a table describing each option:
+To customize the SDK further, additional parameters can be passed to the `init()` API using the `VWOInitOptions` object (or `WingifyInitOptions` for SDK version 1.50.0 and later). Here’s a table describing each option:
 
 | **Parameter**                | **Description**                                                                                                                                             | **Required** | **Type** | **Example**                     |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | -------- | ------------------------------- |
@@ -115,11 +213,11 @@ Refer to the [official VWO documentation](https://developers.vwo.com/v2/docs/fme
 
 ### User Context
 
-The `VWOContext` object uniquely identifies users and is crucial for consistent feature rollouts. A typical `VWOContext` includes an `id` for identifying the user, set via `setId()`. It can also include other attributes that can be used for targeting and segmentation, such as custom variables (set via `setCustomVariables()`), user agent (set via `setUserAgent()`), IP address (set via `setIpAddress()`), and platform variables (set via `setPlatformVariables()`) for Web Testing pre-segmentation.
+The `VWOContext` object (or `WingifyUserContext` for SDK version 1.50.0 and later) uniquely identifies users and is crucial for consistent feature rollouts. A typical context includes an `id` for identifying the user, set via `setId()`. It can also include other attributes that can be used for targeting and segmentation, such as custom variables (set via `setCustomVariables()`), user agent (set via `setUserAgent()`), IP address (set via `setIpAddress()`), and platform variables (set via `setPlatformVariables()`) for Web Testing pre-segmentation.
 
 #### Parameters Table
 
-The following table explains all the parameters in the `VWOContext` object:
+The following table explains all the parameters in the context object:
 
 | **Parameter**     | **Description**                                                            | **Required** | **Type** |
 | ----------------- | -------------------------------------------------------------------------- | ------------ | -------- |
@@ -130,6 +228,11 @@ The following table explains all the parameters in the `VWOContext` object:
 | `setPlatformVariables` | Platform-level data for pre-segmentation (e.g. Web Testing campaign assignments under `webTestingCampaigns`, usually provided by your frontend). | No           | Map<String, ?> |
 
 #### Example
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 VWOContext context = new VWOContext();
@@ -145,6 +248,27 @@ context.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.
 context.setIpAddress("1.1.1.1");
 ```
 
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+WingifyUserContext context = new WingifyUserContext();
+context.setId("unique_user_id"); // Set a unique user identifier
+
+// Create the map using HashMap in Java 8 and below
+Map<String, Object> customVariables = new HashMap<>();
+customVariables.put("age", 25);
+customVariables.put("location", "US");
+context.setCustomVariables(customVariables);
+
+context.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36");
+context.setIpAddress("1.1.1.1");
+```
+
+</details>
+
 ### Web testing pre-segmentation
 
 Server-side flag decisions can align with **Web Testing** (browser) experiments. **Campaign assignments are typically read on the frontend** (e.g. VWO cookies) and sent to your server; pass them in `platformVariables.webTestingCampaigns` as a map of **campaign ID → variation ID** (strings), or as a **JSON string** of that object.
@@ -159,6 +283,11 @@ Pre-segment rules in the VWO dashboard can use the **`campaignVariation`** opera
 | `C_!V` | User is in campaign `C` and assigned variation is **not** `V`. |
 
 Rollout rules evaluate pre-segments from the **first variation** only; AB/testing rules use **campaign-level** segments.
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 import com.vwo.VWO;
@@ -184,6 +313,37 @@ context.setPlatformVariables(platformVariables);
 GetFlag flag = vwoClient.getFlag("feature_key", context);
 ```
 
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+import com.wingify.Wingify;
+import com.wingify.models.user.WingifyUserContext;
+import com.wingify.models.user.GetFlag;
+import com.wingify.models.user.WingifyInitOptions;
+import java.util.HashMap;
+import java.util.Map;
+
+WingifyInitOptions options = new WingifyInitOptions();
+options.setAccountId(123456);
+options.setSdkKey("32-alpha-numeric-sdk-key");
+Wingify wingifyClient = Wingify.init(options);
+
+WingifyUserContext context = new WingifyUserContext();
+context.setId("user-123");
+
+Map<String, Object> platformVariables = new HashMap<>();
+// Values should match what your frontend sends (example shape only)
+platformVariables.put("webTestingCampaigns", "{\"122\":\"1\",\"130\":\"2\"}");
+context.setPlatformVariables(platformVariables);
+
+GetFlag flag = wingifyClient.getFlag("feature_key", context);
+```
+
+</details>
+
 ### Session Management
 
 The SDK provides automatic session management capabilities to enable seamless integration with VWO's web client testing campaigns. Session IDs are automatically generated and managed to connect server-side feature flag decisions with client-side user sessions.
@@ -200,6 +360,11 @@ You can access and manage session IDs through the following methods:
 - **Set Custom Session ID**: Use `context.setSessionId(sessionId)` to set a custom session ID (useful for matching web client sessions)
 
 #### Example Usage
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 import com.vwo.VWO;
@@ -219,11 +384,45 @@ context.setId("user-123");
 GetFlag flag = vwoClient.getFlag("feature-key", context);
 
 // Access the session ID to pass to web client for session recording
-Integer sessionId = flag.getSessionId();
+long sessionId = flag.getSessionId();
 System.out.println("Session ID for web client: " + sessionId);
 ```
 
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+import com.wingify.Wingify;
+import com.wingify.models.user.WingifyUserContext;
+import com.wingify.models.user.GetFlag;
+import com.wingify.models.user.WingifyInitOptions;
+
+// Initialize Wingify client
+WingifyInitOptions options = new WingifyInitOptions();
+options.setAccountId(123456);
+options.setSdkKey("32-alpha-numeric-sdk-key");
+Wingify wingifyClient = Wingify.init(options);
+
+// Session ID is automatically generated if not provided
+WingifyUserContext context = new WingifyUserContext();
+context.setId("user-123");
+GetFlag flag = wingifyClient.getFlag("feature-key", context);
+
+// Access the session ID to pass to web client for session recording
+long sessionId = flag.getSessionId();
+System.out.println("Session ID for web client: " + sessionId);
+```
+
+</details>
+
 You can also explicitly set a session ID to match web client session
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 VWOContext context = new VWOContext();
@@ -231,6 +430,20 @@ context.setId("user-123");
 context.setSessionId(1697123456); // Custom session ID matching web client
 GetFlag flag = vwoClient.getFlag("feature-key", context);
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+WingifyUserContext context = new WingifyUserContext();
+context.setId("user-123");
+context.setSessionId(1697123456); // Custom session ID matching web client
+GetFlag flag = wingifyClient.getFlag("feature-key", context);
+```
+
+</details>
 
 This enhancement enables seamless integration between server-side feature flag decisions and client-side session recording, allowing for comprehensive user behavior analysis across both server and client environments.
 
@@ -243,9 +456,14 @@ The `getFlag()` method provides a simple way to check if a feature is enabled fo
 | Parameter    | Description                                                      | Required | Type        |
 | ------------ | ---------------------------------------------------------------- | -------- | ----------- |
 | `featureKey` | Unique identifier of the feature flag                            | Yes      | String      |
-| `context`    | Object containing user identification and contextual information | Yes      | VWOContext  |
+| `context`    | Object containing user identification and contextual information | Yes      | VWOContext / WingifyUserContext  |
 
 Example usage:
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 GetFlag featureFlag = vwoInstance.getFlag("feature_key", context);
@@ -255,12 +473,34 @@ if (isEnabled) {
   System.out.println("Feature is enabled!");
 
   // Get and use feature variable with type safety
-  String variableValue = (String) featureFlag.getVariable('feature_variable', 'default_value');
+  String variableValue = (String) featureFlag.getVariable("feature_variable", "default_value");
   System.out.println("Variable value: " + variableValue);
 } else {
   System.out.println("Feature is not enabled!");
 }
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+GetFlag featureFlag = wingifyInstance.getFlag("feature_key", context);
+Boolean isEnabled = featureFlag.isEnabled();
+
+if (isEnabled) {
+  System.out.println("Feature is enabled!");
+
+  // Get and use feature variable with type safety
+  String variableValue = (String) featureFlag.getVariable("feature_variable", "default_value");
+  System.out.println("Variable value: " + variableValue);
+} else {
+  System.out.println("Feature is not enabled!");
+}
+```
+
+</details>
 
 ### Custom Event Tracking
 
@@ -269,33 +509,73 @@ Feature flags can be enhanced with connected metrics to track key performance in
 | Parameter         | Description                                                            | Required | Type        |
 | ----------------- | ---------------------------------------------------------------------- | -------- | ----------- |
 | `eventName`       | Name of the event you want to track                                    | Yes      | String      |
-| `context`         | Object containing user identification and contextual information       | Yes      | VWOContext  |
+| `context`         | Object containing user identification and contextual information       | Yes      | VWOContext / WingifyUserContext  |
 | `eventProperties` | Additional properties/metadata associated with the event               | No       | Map<String, Object> |
 
 Example usage:
 
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
 ```java
-vwoInstance.trackEvent('event_name', context, eventProperties);
+Map<String, Object> eventProperties = new HashMap<>();
+eventProperties.put("amount", 49.99);
+
+vwoInstance.trackEvent("event_name", context, eventProperties);
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+Map<String, Object> eventProperties = new HashMap<>();
+eventProperties.put("amount", 49.99);
+
+wingifyInstance.trackEvent("event_name", context, eventProperties);
+```
+
+</details>
 
 See [Tracking Conversions](https://developers.vwo.com/v2/docs/fme-java-metrics#usage) documentation for more information.
 
 ### Pushing Attributes
 
-User attributes provide rich contextual information about users, enabling powerful personalization. The `setAttribute()` method in VWOClient provides a simple way to associate these attributes with users in VWO for advanced segmentation. The method accepts an attribute key, value, and VWOContext object containing the user information. Here's what you need to know about the method parameters:
+User attributes provide rich contextual information about users, enabling powerful personalization. The `setAttribute()` method provides a simple way to associate these attributes with users in VWO for advanced segmentation. The method accepts an attribute map and the user context object containing the user information. Here's what you need to know about the method parameters:
 
 | Parameter      | Description                                                            | Required | Type        |
 |----------------|------------------------------------------------------------------------| -------- | ----------- |
-| `attributeMap` | Multiple attributes you want to set for a user.                        | Yes      | String      |
-| `context`      | Object containing user identification and other contextual information | Yes      | VWOContext  |
+| `attributeMap` | Multiple attributes you want to set for a user.                        | Yes      | Map<String, Object>      |
+| `context`      | Object containing user identification and other contextual information | Yes      | VWOContext / WingifyUserContext  |
 
 Example usage:
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 Map<String, Object> attributeMap = new HashMap<>();
 attributeMap.put("attribute-name", "attribute-value");
 vwoInstance.setAttribute(attributeMap, context);
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+Map<String, Object> attributeMap = new HashMap<>();
+attributeMap.put("attribute-name", "attribute-value");
+wingifyInstance.setAttribute(attributeMap, context);
+```
+
+</details>
 
 See [Pushing Attributes](https://developers.vwo.com/v2/docs/fme-java-attributes#usage) documentation for additional information.
 
@@ -308,16 +588,45 @@ The `setPollInterval` is an optional parameter that allows the SDK to automatica
 3. Default Fallback: If neither of the above is set, a 10 minute (600,000 milliseconds) polling interval is used
 
 Setting this parameter ensures your application always uses the latest configuration by periodically checking for and applying any updates.
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
 ```java
 VWOInitOptions vwoInitOptions = new VWOInitOptions();
+vwoInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+vwoInitOptions.setAccountId(123456);
 vwoInitOptions.setPollInterval(60000); // Set the poll interval to 60 seconds
 
 VWO vwoInstance = VWO.init(vwoInitOptions);
 ```
 
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+wingifyInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+wingifyInitOptions.setAccountId(123456);
+wingifyInitOptions.setPollInterval(60000); // Set the poll interval to 60 seconds
+
+Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+```
+
+</details>
+
 ### Proxy
 
 The `setProxyUrl` parameter allows you to redirect all SDK network calls through a custom proxy URL. This feature enables you to route all SDK network requests (settings, tracking, etc.) through your own proxy server, providing better control over network traffic and security.
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 VWOInitOptions vwoInitOptions = new VWOInitOptions();
@@ -326,8 +635,25 @@ vwoInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
 vwoInitOptions.setAccountId(123456);
 vwoInitOptions.setProxyUrl("http://custom.proxy.com");
 
-VWO instance = VWO.init(vwoInitOptions);
+VWO vwoInstance = VWO.init(vwoInitOptions);
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+
+wingifyInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+wingifyInitOptions.setAccountId(123456);
+wingifyInitOptions.setProxyUrl("http://custom.proxy.com");
+
+Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+```
+
+</details>
 
 ### Gateway
 
@@ -345,6 +671,11 @@ The Gateway Service is required in the following scenarios:
 
 The gateway can be customized by passing the `setGatewayService()` parameter in the `init` configuration.
 
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
 ```java
 VWOInitOptions vwoInitOptions = new VWOInitOptions();
 vwoInitOptions.setAccountId(123456);
@@ -355,6 +686,24 @@ gatewayService.put("url", "http://custom.gateway.com");
 vwoInitOptions.setGatewayService(gatewayService);
 VWO vwoInstance = VWO.init(vwoInitOptions);
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+wingifyInitOptions.setAccountId(123456);
+wingifyInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+
+Map<String, Object> gatewayService = new HashMap<>();
+gatewayService.put("url", "http://custom.gateway.com");
+wingifyInitOptions.setGatewayService(gatewayService);
+Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+```
+
+</details>
 
 Refer to the [Gateway Documentation](https://developers.vwo.com/v2/docs/gateway-service) for further details.
 
@@ -373,6 +722,11 @@ User aliasing requires:
 
 To enable user aliasing, you need to configure both the gateway service and the aliasing flag:
 
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
 ```java
 VWOInitOptions vwoInitOptions = new VWOInitOptions();
 
@@ -386,12 +740,40 @@ vwoInitOptions.setGatewayService(gatewayService);
 
 // set aliasing flag in vwoInitOptions
 vwoInitOptions.setIsAliasingEnabled(true);
-VWO instance = VWO.init(vwoInitOptions);
+VWO vwoInstance = VWO.init(vwoInitOptions);
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+
+wingifyInitOptions.setSdkKey("sdk-key");
+wingifyInitOptions.setAccountId(1234);
+
+// set gateway service
+Map<String, Object> gatewayService = new HashMap<>();
+gatewayService.put("url", "http://custom.gateway.com");
+wingifyInitOptions.setGatewayService(gatewayService);
+
+// set aliasing flag in wingifyInitOptions
+wingifyInitOptions.setIsAliasingEnabled(true);
+Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+```
+
+</details>
 
 #### Setting User Alias
 
 Use the `setAlias()` method to create an alias relationship between a user ID and an alias ID:
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 // Method 1: Using user ID and alias ID directly
@@ -400,8 +782,25 @@ Boolean isAliasSet = vwoInstance.setAlias("user-123", "alias-456");
 // Method 2: Using VWOContext and alias ID
 VWOContext context = new VWOContext();
 context.setId("user-123");
-Boolean isAliasSet = vwoInstance.setAlias(context, "alias-456");
+Boolean isAliasSetForContext = vwoInstance.setAlias(context, "alias-456");
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+// Method 1: Using user ID and alias ID directly
+Boolean isAliasSet = wingifyInstance.setAlias("user-123", "alias-456");
+
+// Method 2: Using WingifyUserContext and alias ID
+WingifyUserContext context = new WingifyUserContext();
+context.setId("user-123");
+Boolean isAliasSetForContext = wingifyInstance.setAlias(context, "alias-456");
+```
+
+</details>
 
 ### Storage
 
@@ -417,13 +816,19 @@ Key benefits of implementing storage:
 
 The storage mechanism ensures that once a decision is made for a user, it remains consistent even if campaign settings are modified in the VWO Application. This is particularly useful for maintaining a stable user experience during A/B tests and feature rollouts.
 
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
 ```java
-  import com.vwo.packages.storage.Connector;
-  import java.util.HashMap;
-  import java.util.Map;
-  public class StorageTest extends Connector {
-  
-  private final Map<String, Map<String, Object>> storage = new HashMap<>();
+import com.vwo.packages.storage.Connector;
+import java.util.HashMap;
+import java.util.Map;
+
+public class StorageTest extends Connector {
+
+    private final Map<String, Map<String, Object>> storage = new HashMap<>();
 
     @Override
     public void set(Map<String, Object> data) throws Exception {
@@ -452,8 +857,54 @@ The storage mechanism ensures that once a decision is made for a user, it remain
         }
         return null;
     }
-  }
-  ```
+}
+```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+import com.wingify.packages.storage.Connector;
+import java.util.HashMap;
+import java.util.Map;
+
+public class StorageTest extends Connector {
+
+    private final Map<String, Map<String, Object>> storage = new HashMap<>();
+
+    @Override
+    public void set(Map<String, Object> data) throws Exception {
+        String key = data.get("featureKey") + "_" + data.get("userId");
+
+        // Create a map to store the data
+        Map<String, Object> value = new HashMap<>();
+        value.put("rolloutKey", data.get("rolloutKey"));
+        value.put("rolloutId", data.get("rolloutId"));
+        value.put("rolloutVariationId", data.get("rolloutVariationId"));
+        value.put("experimentKey", data.get("experimentKey"));
+        value.put("experimentId", data.get("experimentId"));
+        value.put("experimentVariationId", data.get("experimentVariationId"));
+
+        // Store the value in the storage
+        storage.put(key, value);
+    }
+
+    @Override
+    public Object get(String featureKey, String userId) throws Exception {
+        String key = featureKey + "_" + userId;
+
+        // Check if the key exists in the storage
+        if (storage.containsKey(key)) {
+            return storage.get(key);
+        }
+        return null;
+    }
+}
+```
+
+</details>
 
 ### Logger
 
@@ -463,10 +914,16 @@ To gain more control over VWO's logging behaviour, you can use the `setLogger()`
 | **Parameter** | **Description**                                      | **Required** | **Type** | **Default Value** |
 | ------------- |------------------------------------------------------| ------------ |---------| ----------------- |
 | `level`       | Log level to control verbosity of logs               | Yes          | String  | `ERROR`           |
-| `prefix`      | Custom prefix for log messages                       | No           | String  | `VWO-SDK`             |
+| `prefix`      | Custom prefix for log messages                       | No           | String  | `VWO-SDK` (`WINGIFY-SDK` when initialized via `Wingify`) |
 | `transport`   | Custom logger implementation for single transport    | No           | Map<String, Object>        | `null`            |
 | `transports`  | Custom logger implementation for multiple transports | No           | List<Map<String, Object>>       | `null`            |
+
 #### Example 1: Set log level to control verbosity of logs
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 VWOInitOptions vwoInitOptions = new VWOInitOptions();
@@ -479,7 +936,30 @@ vwoInitOptions.setLogger(logger);
 VWO vwoInstance = VWO.init(vwoInitOptions);
 ```
 
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+wingifyInitOptions.setAccountId(123456);
+wingifyInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+
+Map<String, Object> logger = new HashMap<>();
+logger.put("level", "DEBUG");
+wingifyInitOptions.setLogger(logger);
+Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+```
+
+</details>
+
 #### Example 2: Add custom prefix to log messages for easier identification
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 VWOInitOptions vwoInitOptions = new VWOInitOptions();
@@ -492,6 +972,25 @@ logger.put("prefix", "CUSTOM LOG PREFIX");
 vwoInitOptions.setLogger(logger);
 VWO vwoInstance = VWO.init(vwoInitOptions);
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+wingifyInitOptions.setAccountId(123456);
+wingifyInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+
+Map<String, Object> logger = new HashMap<>();
+logger.put("level", "DEBUG");
+logger.put("prefix", "CUSTOM LOG PREFIX");
+wingifyInitOptions.setLogger(logger);
+Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+```
+
+</details>
 
 #### Example 3: Implement custom transport to handle logs your way
 
@@ -508,6 +1007,11 @@ For example, you could:
 The transport object should implement handlers for the log levels you want to customize. Each handler receives the log message as a parameter.
 
 For single transport you can use the `transport` parameter. For example:
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 import com.vwo.interfaces.logger.LogTransport;
@@ -530,7 +1034,41 @@ vwoInitOptions.setLogger(logger);
 VWO vwoInstance = VWO.init(vwoInitOptions);
 ```
 
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+import com.wingify.interfaces.logger.LogTransport;
+import com.wingify.packages.logger.enums.LogLevelEnum;
+
+WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+wingifyInitOptions.setAccountId(123456);
+wingifyInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+
+Map<String, Object> logger = new HashMap<>();
+LogTransport logTransport = (level, message) -> {
+    // your custom logging logic here
+};
+logger.put("transport", new HashMap<String, Object>() {{
+    put("level", LogLevelEnum.DEBUG);
+    put("log", logTransport);
+}});
+
+wingifyInitOptions.setLogger(logger);
+Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+```
+
+</details>
+
 For multiple transports you can use the `transports` parameter. For example:
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
 ```java
 import com.vwo.interfaces.logger.LogTransport;
 import com.vwo.packages.logger.enums.LogLevelEnum;
@@ -561,14 +1099,59 @@ logger.put("transports", transports);
 vwoInitOptions.setLogger(logger);
 VWO vwoInstance = VWO.init(vwoInitOptions);
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+import com.wingify.interfaces.logger.LogTransport;
+import com.wingify.packages.logger.enums.LogLevelEnum;
+
+WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+wingifyInitOptions.setAccountId(123456);
+wingifyInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+
+Map<String, Object> logger = new HashMap<>();
+List<Map<String, Object>> transports = new ArrayList<>();
+LogTransport errorTransport = (level, message) -> {
+    // your custom logging logic here
+};
+LogTransport infoTransport = (level, message) -> {
+    // your custom logging logic here
+};
+
+transports.add(new HashMap<String, Object>() {{
+    put("level", LogLevelEnum.INFO);
+    put("log", infoTransport);
+}});
+transports.add(new HashMap<String, Object>() {{
+    put("level", LogLevelEnum.ERROR);
+    put("log", errorTransport);
+}});
+logger.put("transports", transports);
+
+wingifyInitOptions.setLogger(logger);
+Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+```
+
+</details>
+
 ### Integrations
+
 VWO FME SDKs provide seamless integration with third-party tools like analytics platforms, monitoring services, customer data platforms (CDPs), and messaging systems. This is achieved through a simple yet powerful callback mechanism that receives VWO-specific properties and can forward them to any third-party tool of your choice.
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
 
 ```java
 import com.vwo.interfaces.integration.IntegrationCallback;
 
 IntegrationCallback integrations = properties -> {
-    // your function definition 
+    // your function definition
 };
 
 VWOInitOptions vwoInitOptions = new VWOInitOptions();
@@ -578,6 +1161,28 @@ vwoInitOptions.setIntegrations(integrations);
 
 VWO vwoInstance = VWO.init(vwoInitOptions);
 ```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+import com.wingify.interfaces.integration.IntegrationCallback;
+
+IntegrationCallback integrations = properties -> {
+    // your function definition
+};
+
+WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+wingifyInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+wingifyInitOptions.setAccountId(12345);
+wingifyInitOptions.setIntegrations(integrations);
+
+Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+```
+
+</details>
 
 Refer to the [Integrations](https://developers.vwo.com/v2/docs/fme-java-integrations) documentation for more information.
 
@@ -597,4 +1202,4 @@ Our [Code of Conduct](https://github.com/wingify/vwo-fme-java-sdk/blob/master/CO
 
 [Apache License, Version 2.0](https://github.com/wingify/vwo-fme-java-sdk/blob/master/LICENSE)
 
-Copyright 2024-2025 Wingify Software Pvt. Ltd.
+Copyright 2024-2026 Wingify Software Pvt. Ltd.
