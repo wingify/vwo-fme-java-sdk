@@ -93,7 +93,7 @@ public class WingifyClient {
                 // check if settings are valid on init
                 if (this.wingifyBuilder.getSettingsService().isSettingsValidOnInit) {
                     // send the sdk init event
-                    EventUtil.sendSdkInitEvent(this.wingifyBuilder.getSettingsManager(), this.wingifyBuilder.getSettingsManager().settingsFetchTime, settingsInitTime, EventEnum.WINGIFY_SDK_INIT_EVENT.getValue());
+                    EventUtil.sendSdkInitEvent(this.wingifyBuilder.getSettingsManager(), EventEnum.WINGIFY_SDK_INIT_EVENT.getValue());
                 }
             }
 
@@ -105,7 +105,13 @@ public class WingifyClient {
             // check if valid usage stats account id and should send usage stats event is true
             if (!DataTypeUtil.isNull(usageStatsAccountId) && usageStatsAccountId != 0
                 && internalEventsSamplingService.shouldSendUsageStatsEvent(this.processedSettings)) {
-                EventUtil.sendUsageStatsEvent(this.wingifyBuilder.getSettingsManager(), usageStatsAccountId);
+                EventUtil.sendUsageStatsEvent(
+                    this.wingifyBuilder.getSettingsManager(),
+                    usageStatsAccountId,
+                    this.wingifyBuilder.getSettingsManager().settingsFetchTime,
+                    settingsInitTime,
+                    this.options
+                );
             }
         } catch (Exception exception) {
             wingifyBuilder.getLoggerService().log(LogLevelEnum.ERROR, "SDK_INIT_EVENT_FAILED", new HashMap<String, Object>() {{

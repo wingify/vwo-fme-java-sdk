@@ -36,7 +36,9 @@ import com.wingify.models.request.EventArchQueryParams.RequestQueryParams;
 import com.wingify.models.request.EventArchQueryParams.SettingsQueryParams;
 import com.wingify.models.request.Props;
 import com.wingify.models.request.visitor.Visitor;
+import com.wingify.models.BatchEventData;
 import com.wingify.models.user.RetryConfig;
+import com.wingify.models.user.WingifyInitOptions;
 import com.wingify.models.user.WingifyUserContext;
 import com.wingify.packages.logger.enums.LogLevelEnum;
 import com.wingify.packages.network_layer.manager.NetworkManager;
@@ -79,17 +81,18 @@ public class NetworkUtil {
     /**
      * Creates the base properties for the event arch APIs.
      * This is used for usage stats events.
+     * @param settingsManager The settings manager containing configuration.
      * @param eventName  The name of the event.
      * @param visitorUserAgent  The user agent of the user.
      * @param ipAddress  The IP address of the user.
      * @param usageStatsAccountId  The account ID of the usage stats account.
      * @return
      */
-    public static Map<String, String> getEventsBaseProperties(String eventName, String visitorUserAgent, String ipAddress, Integer usageStatsAccountId) {
+    public static Map<String, String> getEventsBaseProperties(SettingsManager settingsManager, String eventName, String visitorUserAgent, String ipAddress, Integer usageStatsAccountId) {
         RequestQueryParams requestQueryParams = new RequestQueryParams(
             eventName,
             usageStatsAccountId.toString(),
-            "",
+            settingsManager.sdkKey,
             visitorUserAgent,
             ipAddress
         );
@@ -609,28 +612,19 @@ public class NetworkUtil {
      * Constructs the payload for SDK init called event.
      * @param settingsManager The settings manager containing configuration.
      * @param eventName The name of the event.
-     * @param settingsFetchTime Time taken to fetch settings in milliseconds (can be null).
-     * @param sdkInitTime Time taken to initialize the SDK in milliseconds (can be null).
      * @return The constructed payload with required fields.
      */
-    public static Map<String, Object> getSdkInitEventPayload(SettingsManager settingsManager, String eventName, Long settingsFetchTime, Long sdkInitTime) {
+    public static Map<String, Object> getSdkInitEventPayload(SettingsManager settingsManager, String eventName) {
         // Get settings and create user ID
         String userId = settingsManager.accountId.toString() + "_" + settingsManager.sdkKey;
         EventArchPayload properties = getEventBasePayload(settingsManager, userId, FunctionUtil.generateSessionId(), eventName, null, null);
         // Set the required fields as specified
         properties.getD().getEvent().getProps().setEnvKey(settingsManager.sdkKey);
         properties.getD().getEvent().getProps().setProduct(Constants.FME);
-        
-        // Create data object
+
         Map<String, Object> data = new HashMap<>();
         data.put("isSDKInitialized", true);
-        data.put("settingsFetchTime", settingsFetchTime);
-        data.put("sdkInitTime", sdkInitTime);
-        
-        // Set additional properties
-        Map<String, Object> additionalProps = new HashMap<>();
-        additionalProps.put("data", data);
-        properties.getD().getEvent().getProps().setAdditionalProperties(additionalProps);
+        properties.getD().getEvent().getProps().setData(data);
 
         // Convert to Map and return
         Map<String, Object> payload = WingifyClient.objectMapper.convertValue(properties, Map.class);
@@ -712,11 +706,22 @@ public class NetworkUtil {
 
     /**
      * Constructs the payload for usage stats called event.
+     * @param settingsManager The settings manager containing configuration.
      * @param eventName The name of the event.
      * @param usageStatsAccountId The account ID of the usage stats account.
+     * @param settingsFetchTime Time taken to fetch settings in milliseconds (can be null).
+     * @param sdkInitTime Time taken to initialize the SDK in milliseconds (can be null).
+     * @param initOptions SDK initialization options included as initConfig for observability.
      * @return The constructed payload with required fields.
      */
-    public static Map<String, Object> getUsageStatsPayloadData(SettingsManager settingsManager, String eventName, Integer usageStatsAccountId) {
+    public static Map<String, Object> getUsageStatsPayloadData(
+            SettingsManager settingsManager,
+            String eventName,
+            Integer usageStatsAccountId,
+            Long settingsFetchTime,
+            Long sdkInitTime,
+            WingifyInitOptions initOptions
+    ) {
         // Get settings and create user ID
         String userId = settingsManager.accountId.toString() + "_" + settingsManager.sdkKey;
         EventArchPayload properties = getEventBasePayload(settingsManager, userId, FunctionUtil.generateSessionId(), eventName, null, null, usageStatsAccountId);
@@ -724,8 +729,71 @@ public class NetworkUtil {
         properties.getD().getEvent().getProps().setProduct(Constants.FME);
         properties.getD().getEvent().getProps().setWingifyMeta(UsageStatsUtil.getInstance().getUsageStats());
 
+        Map<String, Object> data = new HashMap<>();
+        data.put("settingsFetchTime", settingsFetchTime);
+        data.put("sdkInitTime", sdkInitTime);
+        data.put("initConfig", buildInitConfig(initOptions));
+        properties.getD().getEvent().getProps().setData(data);
+
         // Convert to Map and return
         Map<String, Object> payload = WingifyClient.objectMapper.convertValue(properties, Map.class);
         return removeNullValues(payload);
+    }
+
+    /**
+     * Builds a JSON-serializable map of SDK init options for observability (initConfig).
+     * Excludes non-serializable runtime dependencies (callbacks, connectors, builders)
+     * because Jackson cannot safely serialize those the way Node's JSON.stringify can.
+     *
+     * @param options The SDK initialization options to convert into initConfig
+     * @return A plain map of serializable init option values, or null if options is null
+     */
+    private static Map<String, Object> buildInitConfig(WingifyInitOptions options) {
+        if (options == null) {
+            return null;
+        }
+
+        Map<String, Object> initConfig = new HashMap<>();
+
+        // Include plain/serializable config fields as-is
+        initConfig.put("sdkKey", options.getSdkKey());
+        initConfig.put("accountId", options.getAccountId());
+        initConfig.put("logger", options.getLogger());
+        initConfig.put("pollInterval", options.getPollInterval());
+        initConfig.put("gatewayService", options.getGatewayService());
+        initConfig.put("isUsageStatsDisabled", options.getIsUsageStatsDisabled());
+        initConfig.put("_wingify_meta", options.getWingifyMetaData());
+        initConfig.put("isAliasingEnabled", options.getIsAliasingEnabled());
+        initConfig.put("isViaVWO", options.getIsViaVWO());
+        initConfig.put("threadPoolConfig", options.getThreadPoolConfig());
+        initConfig.put("proxyUrl", options.getProxyUrl());
+
+        // Runtime dependencies are not JSON-safe; record presence only
+        initConfig.put("integrations", options.getIntegrations() != null);
+        initConfig.put("networkClientInterface", options.getNetworkClientInterface() != null);
+        initConfig.put("segmentEvaluator", options.getSegmentEvaluator() != null);
+        initConfig.put("storage", options.getStorage() != null);
+
+        // Flatten retry config into a plain map
+        if (options.getRetryConfig() != null) {
+            Map<String, Object> retryConfig = new HashMap<>();
+            retryConfig.put("shouldRetry", options.getRetryConfig().getShouldRetry());
+            retryConfig.put("maxRetries", options.getRetryConfig().getMaxRetries());
+            retryConfig.put("initialDelay", options.getRetryConfig().getInitialDelay());
+            retryConfig.put("backoffMultiplier", options.getRetryConfig().getBackoffMultiplier());
+            initConfig.put("retryConfig", retryConfig);
+        }
+
+        // Flatten batch event config; flush callback is presence-only
+        BatchEventData batchEventData = options.getBatchEventData();
+        if (batchEventData != null) {
+            Map<String, Object> batchConfig = new HashMap<>();
+            batchConfig.put("eventsPerRequest", batchEventData.getEventsPerRequest());
+            batchConfig.put("requestTimeInterval", batchEventData.getRequestTimeInterval());
+            batchConfig.put("flushCallback", batchEventData.getFlushCallback() != null);
+            initConfig.put("batchEventData", batchConfig);
+        }
+
+        return initConfig;
     }
 }

@@ -17,6 +17,7 @@ package com.wingify.utils;
 
 import com.wingify.services.SettingsManager;
 import com.wingify.enums.EventEnum;
+import com.wingify.models.user.WingifyInitOptions;
 
 import java.util.Map;
 
@@ -28,13 +29,11 @@ public class EventUtil {
     /**
      * Sends SDK initialization event
      * This event is triggered when the init function is called.
-     * 
-     * @param settingsFetchTime Time taken to fetch settings in milliseconds (can be null)
-     * @param sdkInitTime Time taken to initialize the SDK in milliseconds (can be null)
+     *
+     * @param settingsManager The settings manager containing configuration
      * @param eventName The name of the event to send
      */
-    public static void sendSdkInitEvent(SettingsManager settingsManager, Long settingsFetchTime, Long sdkInitTime, String eventName) {
-        // Create event properties
+    public static void sendSdkInitEvent(SettingsManager settingsManager, String eventName) {
         Map<String, String> properties = NetworkUtil.getEventsBaseProperties(
             settingsManager,
             eventName,
@@ -42,38 +41,46 @@ public class EventUtil {
             null
         );
 
-        // Create payload for SDK init event using the new method
         Map<String, Object> payload = NetworkUtil.getSdkInitEventPayload(
             settingsManager,
-            eventName,
-            settingsFetchTime,
-            sdkInitTime
+            eventName
         );
 
-         // Send the event immediately
-         NetworkUtil.sendEventDirectlyToDacdn(settingsManager, properties, payload, eventName);
+        NetworkUtil.sendEventDirectlyToDacdn(settingsManager, properties, payload, eventName);
     }
 
-     /**
+    /**
      * Sends usage stats event
      * This event is triggered when the usage stats is called.
-     * 
-     * @param usageStatsAccountId The account ID of the usage stats account.
+     *
+     * @param settingsManager The settings manager containing configuration
+     * @param usageStatsAccountId The account ID of the usage stats account
+     * @param settingsFetchTime Time taken to fetch settings in milliseconds (can be null)
+     * @param sdkInitTime Time taken to initialize the SDK in milliseconds (can be null)
+     * @param initOptions SDK initialization options included as initConfig for observability
      */
-     public static void sendUsageStatsEvent(SettingsManager settingsManager, Integer usageStatsAccountId) {
-        // Create event properties
+    public static void sendUsageStatsEvent(
+            SettingsManager settingsManager,
+            Integer usageStatsAccountId,
+            Long settingsFetchTime,
+            Long sdkInitTime,
+            WingifyInitOptions initOptions
+    ) {
         Map<String, String> properties = NetworkUtil.getEventsBaseProperties(
+            settingsManager,
             EventEnum.WINGIFY_USAGE_STATS.getValue(),
             null,
             null,
             usageStatsAccountId
         );
 
-        // Create payload for usage stats event
         Map<String, Object> payload = NetworkUtil.getUsageStatsPayloadData(
             settingsManager,
             EventEnum.WINGIFY_USAGE_STATS.getValue(),
-            usageStatsAccountId
+            usageStatsAccountId,
+            settingsFetchTime,
+            sdkInitTime,
+            initOptions
         );
 
         // Send the event immediately
