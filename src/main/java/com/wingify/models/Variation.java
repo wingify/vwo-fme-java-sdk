@@ -57,6 +57,10 @@ public class Variation {
     @JsonProperty("segments")
     private Map<String, Object> segments = new HashMap<>();
 
+    // Forced IN (Rollout + Personalize) and Forced OUT (Rollout only) user lists
+    @JsonProperty("whitelistedSegments")
+    private Map<String, Object> whitelistedSegments;
+
     @JsonProperty("salt")
     private String salt;
 
@@ -138,6 +142,14 @@ public class Variation {
 
     public void setSegments(Map<String, Object> segments) {
         this.segments = segments;
+    }
+
+    public Map<String, Object> getWhitelistedSegments() {
+        return whitelistedSegments;
+    }
+
+    public void setWhitelistedSegments(Map<String, Object> whitelistedSegments) {
+        this.whitelistedSegments = whitelistedSegments;
     }
 
     public String getType() {return type;}

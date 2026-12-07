@@ -60,19 +60,33 @@ public class DecisionUtil {
         String wingifyUserId = UUIDUtils.getUUID(context.getId(), serviceContainer.getWingifyInitOptions().getAccountId().toString());
         int campaignId = campaign.getId();
 
-        // If the campaign is of type AB, set the _vwoUserId for variation targeting variables
-        if (Objects.equals(campaign.getType(), CampaignTypeEnum.AB.getValue())) {
-            // set _vwoUserId for variation targeting variables
+        // Force/whitelist for Testing (AB), Rollout, and Personalize when enabled
+        if (isForceWhitelistingEligible(campaign)) {
+            // Rollout/Personalize force lists store UUID hashes; Testing keeps plain ids unless isUserListEnabled
             context.setVariationTargetingVariables(
                     new HashMap<String, Object>() {{
                         putAll(context.getVariationTargetingVariables());
-                        put("_vwoUserId", campaign.getIsUserListEnabled() ? wingifyUserId : context.getId());
+                        put("_vwoUserId", forceMatchUserId(campaign, context.getId(), wingifyUserId));
                     }});
 
             decision.put("variationTargetingVariables", context.getVariationTargetingVariables()); // for integration
 
-            // check if the campaign satisfies the whitelisting
             if (campaign.getIsForcedVariationEnabled()) {
+                // Forced OUT (Rollout only): user must not get this rollout at all
+                if (isRolloutCampaign(campaign)
+                        && isUserOnRolloutForceOffList(campaign, context, serviceContainer)) {
+                    // Log that Forced OUT matched for this user
+                    serviceContainer.getLoggerService().log(LogLevelEnum.INFO, "WHITELISTING_FORCED_OFF", new HashMap<String, Object>() {{
+                        put("userId", getUserIdForLogging(context));
+                        put("ruleType", forceRuleTypeLabel(campaign));
+                        put("campaignKey", forceCampaignKey(campaign));
+                    }});
+                    return new HashMap<String, Object>() {{
+                        put("preSegmentationResult", false);
+                        put("whitelistedObject", null);
+                    }};
+                }
+
                 Map<String, Object> whitelistedVariation = checkCampaignWhitelisting(campaign, context, serviceContainer);
                 if (whitelistedVariation != null) {
                     return new HashMap<String, Object>() {{
@@ -83,7 +97,9 @@ public class DecisionUtil {
             } else {
                 serviceContainer.getLoggerService().log(LogLevelEnum.INFO, "WHITELISTING_SKIP", new HashMap<String, Object>() {{
                     put("userId", getUserIdForLogging(context));
-                    put("campaignKey", campaign.getRuleKey());
+                    put("ruleType", forceRuleTypeLabel(campaign));
+                    put("campaignKey", forceCampaignKey(campaign));
+                    put("variation", "");
                 }});
             }
         }
@@ -280,18 +296,22 @@ public class DecisionUtil {
     }
 
     /**
-     * Check for whitelisting
-     * @param campaign   Campaign object
-     * @param context  Context object containing user information
-     * @return   Whitelisted variation or null if not whitelisted
+     * Check for whitelisting and log the result.
+     *
+     * @param campaign         Campaign object
+     * @param context          Context object containing user information
+     * @param serviceContainer Service container
+     * @return Whitelisted variation map or null if not whitelisted
      */
     private static Map<String, Object> checkCampaignWhitelisting(Campaign campaign, WingifyUserContext context, ServiceContainer serviceContainer) {
         Map<String, Object> whitelistingResult = evaluateWhitelisting(campaign, context, serviceContainer);
         StatusEnum status = whitelistingResult != null ? StatusEnum.PASSED : StatusEnum.FAILED;
-        String variationString = whitelistingResult != null ? (String) whitelistingResult.get("variationName") : "";
+        String variationName = whitelistingResult != null ? (String) whitelistingResult.get("variationName") : null;
+        String variationString = (variationName != null && !variationName.isEmpty()) ? "for variation: " + variationName : "";
         serviceContainer.getLoggerService().log(LogLevelEnum.INFO, "WHITELISTING_STATUS", new HashMap<String, Object>() {{
             put("userId", getUserIdForLogging(context));
-            put("campaignKey", campaign.getType().equals(CampaignTypeEnum.AB.getValue()) ? campaign.getKey() : campaign.getName() + "_" + campaign.getRuleKey());
+            put("ruleType", forceRuleTypeLabel(campaign));
+            put("campaignKey", forceCampaignKey(campaign));
             put("status", status.getStatus());
             put("variationString", variationString);
         }});
@@ -299,27 +319,200 @@ public class DecisionUtil {
     }
 
     /**
-     * Evaluate whitelisting for a campaign
-     * @param campaign  Campaign object
-     * @param context  Context object containing user information
-     * @return  Whitelisted variation or null if not whitelisted
+     * Log label for force/whitelist messages (parity with Testing "experiment").
+     *
+     * @param campaign Campaign being evaluated
+     * @return rule type label used in WHITELISTING_* messages
+     */
+    private static String forceRuleTypeLabel(Campaign campaign) {
+        if (Objects.equals(campaign.getType(), CampaignTypeEnum.ROLLOUT.getValue())) {
+            return "rollout";
+        }
+        if (Objects.equals(campaign.getType(), CampaignTypeEnum.PERSONALIZE.getValue())) {
+            return "personalize";
+        }
+        return "experiment";
+    }
+
+    /**
+     * Campaign key used in force/whitelist log messages.
+     *
+     * @param campaign Campaign being evaluated
+     * @return campaign key string for logs
+     */
+    private static String forceCampaignKey(Campaign campaign) {
+        // for AB campaign, return the key
+        if (Objects.equals(campaign.getType(), CampaignTypeEnum.AB.getValue())) {
+            return campaign.getKey();
+        }
+        // for other campaigns, return the name and rule key
+        String campaignName = campaign.getName() != null ? campaign.getName() : "";
+        String ruleKey = campaign.getRuleKey() != null ? campaign.getRuleKey() : "";
+        if (!campaignName.isEmpty() && !ruleKey.isEmpty()) {
+            return campaignName + "_" + ruleKey;
+        }
+        if (campaign.getKey() != null) {
+            return campaign.getKey();
+        }
+        // if both name and rule key are empty, return the key
+        return !ruleKey.isEmpty() ? ruleKey : campaignName;
+    }
+
+    /**
+     * Whether this campaign is a Rollout rule.
+     *
+     * @param campaign Campaign being evaluated
+     * @return true for FLAG_ROLLOUT
+     */
+    private static boolean isRolloutCampaign(Campaign campaign) {
+        return Objects.equals(campaign.getType(), CampaignTypeEnum.ROLLOUT.getValue());
+    }
+
+    /**
+     * Rollout-only: true when the user is on the Forced OUT list in {@code whitelistedSegments}.
+     * Personalize has Forced IN only (no {@code not} / Forced OUT list).
+     * BE encodes Forced OUT as a {@code not} operand around a comma-separated user hash list.
+     *
+     * @param campaign         Rollout campaign
+     * @param context          User context (must already have {@code _vwoUserId} set)
+     * @param serviceContainer Service container
+     * @return true if this user must be hard-excluded from the rollout rule
+     */
+    private static boolean isUserOnRolloutForceOffList(
+            Campaign campaign,
+            WingifyUserContext context,
+            ServiceContainer serviceContainer) {
+        // Forced OUT applies only to Rollout
+        if (!isRolloutCampaign(campaign)) {
+            return false;
+        }
+        // Need the first variation that holds whitelistedSegments
+        if (campaign.getVariations() == null || campaign.getVariations().isEmpty()) {
+            return false;
+        }
+        Map<String, Object> rolloutForceSegments = campaign.getVariations().get(0).getWhitelistedSegments();
+        // No force list configured
+        if (rolloutForceSegments == null || rolloutForceSegments.isEmpty()) {
+            return false;
+        }
+
+        // Pull out every "not" block — that is the Forced OUT user list
+        List<Object> rolloutForceOffOperands = new ArrayList<>();
+        collectRolloutForceOffNotOperands(rolloutForceSegments, rolloutForceOffOperands);
+        if (rolloutForceOffOperands.isEmpty()) {
+            return false;
+        }
+
+        // Match current user (_vwoUserId) against each Forced OUT list
+        Map<String, Object> targetingVariables = (Map<String, Object>) context.getVariationTargetingVariables();
+        for (Object rolloutForceOffOperand : rolloutForceOffOperands) {
+            // Skip malformed "not" operands that are not DSL objects
+            if (!(rolloutForceOffOperand instanceof Map)) {
+                continue;
+            }
+            if (serviceContainer.getSegmentationManager().validateSegmentation(rolloutForceOffOperand, targetingVariables)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Collects every value under a {@code not} key in Rollout force-list DSL (Forced OUT lists only).
+     *
+     * @param node    Current DSL node (Map / List / other)
+     * @param results Accumulator for {@code not} operand values
+     */
+    @SuppressWarnings("unchecked")
+    private static void collectRolloutForceOffNotOperands(Object node, List<Object> results) {
+        // Walk map keys and pick up any "not" Forced OUT blocks
+        if (node instanceof Map) {
+            Map<String, Object> map = (Map<String, Object>) node;
+            for (Map.Entry<String, Object> entry : map.entrySet()) {
+                // Found a Forced OUT list — keep its inner operand
+                if ("not".equals(entry.getKey())) {
+                    results.add(entry.getValue());
+                }
+                // Keep searching nested maps/lists for more "not" blocks
+                collectRolloutForceOffNotOperands(entry.getValue(), results);
+            }
+        } else if (node instanceof List) {
+            // Each list item may itself contain a "not"
+            for (Object item : (List<?>) node) {
+                collectRolloutForceOffNotOperands(item, results);
+            }
+        }
+    }
+
+    /**
+     * Whether this campaign type supports force/whitelisting evaluation.
+     *
+     * @param campaign Campaign being evaluated
+     * @return true if AB, Rollout, or Personalize
+     */
+    private static boolean isForceWhitelistingEligible(Campaign campaign) {
+        String type = campaign.getType();
+        return Objects.equals(type, CampaignTypeEnum.AB.getValue())
+                || Objects.equals(type, CampaignTypeEnum.ROLLOUT.getValue())
+                || Objects.equals(type, CampaignTypeEnum.PERSONALIZE.getValue());
+    }
+
+    /**
+     * User id compared against force lists in variation targeting variables.
+     * Rollout / Personalize always use the hashed UUID (settings store hashed ids).
+     * Testing (AB) uses the hashed id only when {@code isUserListEnabled}; otherwise the raw user id.
+     *
+     * @param campaign    Campaign being evaluated
+     * @param userId      Raw user id from context
+     * @param wingifyUserId Precomputed UUIDUtils.getUUID hash
+     * @return id to put into {@code _vwoUserId}
+     */
+    private static String forceMatchUserId(Campaign campaign, String userId, String wingifyUserId) {
+        String type = campaign.getType();
+        // for Rollout and Personalize, return the hashed userId
+        if (Objects.equals(type, CampaignTypeEnum.ROLLOUT.getValue())
+                || Objects.equals(type, CampaignTypeEnum.PERSONALIZE.getValue())) {
+            return wingifyUserId;
+        }
+        // for Testing (AB), return the raw userId if isUserListEnabled is false
+        return campaign.getIsUserListEnabled() ? wingifyUserId : userId;
+    }
+
+    /**
+     * Evaluate whitelisting for a campaign.
+     * Rollout / Personalize use {@code variations[0].whitelistedSegments}; Testing uses variation {@code segments}.
+     *
+     * @param campaign         Campaign object
+     * @param context          Context object containing user information
+     * @param serviceContainer Service container
+     * @return Whitelisted variation map or null if not whitelisted
      */
     private static Map<String, Object> evaluateWhitelisting(Campaign campaign, WingifyUserContext context, ServiceContainer serviceContainer) {
+        // Rollout / Personalize: force list lives on variations[0].whitelistedSegments
+        if (Objects.equals(campaign.getType(), CampaignTypeEnum.ROLLOUT.getValue())
+                || Objects.equals(campaign.getType(), CampaignTypeEnum.PERSONALIZE.getValue())) {
+            return evaluateVariationWhitelistedSegments(campaign, context, serviceContainer);
+        }
+
+        // Testing (AB): variation-level segments (unchanged)
         List<Variation> targetedVariations = new ArrayList<>();
 
         for (Variation variation : campaign.getVariations()) {
             if (variation.getSegments() != null && variation.getSegments().isEmpty()) {
                 serviceContainer.getLoggerService().log(LogLevelEnum.INFO, "WHITELISTING_SKIP", new HashMap<String, Object>() {{
                     put("userId", getUserIdForLogging(context));
-                    put("campaignKey", campaign.getType().equals(CampaignTypeEnum.AB.getValue()) ? campaign.getKey() : campaign.getName() + "_" + campaign.getRuleKey());
-                    put("variation", !variation.getName().isEmpty() ? "for variation: " + variation.getName() : "");
+                    put("ruleType", forceRuleTypeLabel(campaign));
+                    put("campaignKey", forceCampaignKey(campaign));
+                    put("variation", variation.getName() != null && !variation.getName().isEmpty() ? "for variation: " + variation.getName() : "");
                 }});
                 continue;
             }
 
-            // Check for segmentation and evaluate
             if (variation.getSegments() != null) {
-                boolean segmentationResult = serviceContainer.getSegmentationManager().validateSegmentation(variation.getSegments(), (Map<String, Object>) context.getVariationTargetingVariables());
+                // validate the segmentation
+                boolean segmentationResult = serviceContainer.getSegmentationManager().validateSegmentation(
+                        variation.getSegments(),
+                        (Map<String, Object>) context.getVariationTargetingVariables());
 
                 if (segmentationResult) {
                     targetedVariations.add((Variation) FunctionUtil.cloneObject(variation));
@@ -337,19 +530,126 @@ public class DecisionUtil {
                 stepFactor = assignRangeValues(variation, currentAllocation);
                 currentAllocation += stepFactor;
             }
-            whitelistedVariation = new CampaignDecisionService().getVariation(targetedVariations, new DecisionMaker().calculateBucketValue(getBucketingSeed(getBucketingId(context), campaign, null)));
+            whitelistedVariation = new CampaignDecisionService().getVariation(
+                    targetedVariations,
+                    new DecisionMaker().calculateBucketValue(getBucketingSeed(getBucketingId(context), campaign, null)));
         } else if (targetedVariations.size() == 1) {
             whitelistedVariation = targetedVariations.get(0);
         }
 
-        if (whitelistedVariation != null) {
-            Map<String, Object> map = new HashMap<>();
-            map.put("variation", whitelistedVariation);
-            map.put("variationName", whitelistedVariation.getName());
-            map.put("variationId", whitelistedVariation.getId());
-            return map;
+        return whitelistingResultMap(whitelistedVariation);
+    }
+
+    /**
+     * Drop Forced OUT ({@code not}) nodes so a force-off-only list is not treated as Force On.
+     * Returns null when nothing but Forced OUT remains.
+     *
+     * @param node Current DSL node (Map / List / other)
+     * @return DSL with {@code not} nodes removed, or null when empty
+     */
+    @SuppressWarnings("unchecked")
+    private static Object forceOnSegmentsOnly(Object node) {
+        // Lists: strip each item and drop the ones that end up empty
+        if (node instanceof List) {
+            List<Object> kept = new ArrayList<>();
+            for (Object item : (List<?>) node) {
+                Object stripped = forceOnSegmentsOnly(item);
+                if (stripped != null) {
+                    kept.add(stripped);
+                }
+            }
+            return kept.isEmpty() ? null : kept;
+        }
+        // Leaf values (e.g. comma-separated user hashes) are kept as-is
+        if (!(node instanceof Map)) {
+            return node;
         }
 
-        return null;
+        // Maps: skip "not" keys and keep the stripped remainder of every other key
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : ((Map<String, Object>) node).entrySet()) {
+            if ("not".equals(entry.getKey())) {
+                continue;
+            }
+            Object stripped = forceOnSegmentsOnly(entry.getValue());
+            if (stripped != null) {
+                result.put(entry.getKey(), stripped);
+            }
+        }
+        return result.isEmpty() ? null : result;
+    }
+
+    /**
+     * Force On for Rollout / Personalize using {@link Variation#getWhitelistedSegments()}.
+     * Rollout may also include Force Off ({@code not}); that is handled upstream as hard-exclude.
+     * A list that contains only Force Off must not count as a whitelist pass.
+     * Personalize supports Force On only; any {@code not} there is ignored rather than inverted.
+     *
+     * @param campaign         Campaign object
+     * @param context          Context object containing user information
+     * @param serviceContainer Service container
+     * @return Whitelisted variation map or null if not forced on
+     */
+    private static Map<String, Object> evaluateVariationWhitelistedSegments(
+            Campaign campaign,
+            WingifyUserContext context,
+            ServiceContainer serviceContainer) {
+        // Nothing to force if the campaign has no variations
+        if (campaign.getVariations() == null || campaign.getVariations().isEmpty()) {
+            return null;
+        }
+
+        // Force On list lives on the first (only) variation
+        Variation variation = campaign.getVariations().get(0);
+        Map<String, Object> whitelistSegments = variation.getWhitelistedSegments();
+        // Skip when force list is missing or empty
+        if (whitelistSegments == null || whitelistSegments.isEmpty()) {
+            serviceContainer.getLoggerService().log(LogLevelEnum.INFO, "WHITELISTING_SKIP", new HashMap<String, Object>() {{
+                put("userId", getUserIdForLogging(context));
+                put("ruleType", forceRuleTypeLabel(campaign));
+                put("campaignKey", forceCampaignKey(campaign));
+                put("variation", "");
+            }});
+            return null;
+        }
+
+        // Forced OUT is a "not" list (Rollout applies it earlier as a hard exclude).
+        // Evaluating that "not" here would pass every user who is not on the list and skip pre-segmentation.
+        // Keep only the Forced IN clauses for this check.
+        Object forceOnSegments = forceOnSegmentsOnly(whitelistSegments);
+        if (!(forceOnSegments instanceof Map) || ((Map<?, ?>) forceOnSegments).isEmpty()) {
+            return null;
+        }
+
+        // Match hashed _vwoUserId against whitelistedSegments (Force On)
+        boolean segmentationResult = serviceContainer.getSegmentationManager().validateSegmentation(
+                forceOnSegments,
+                (Map<String, Object>) context.getVariationTargetingVariables());
+        // Force On miss → fall through to normal audience + traffic
+        if (!segmentationResult) {
+            return null;
+        }
+
+        // Force On hit → return a clone of this variation
+        return whitelistingResultMap((Variation) FunctionUtil.cloneObject(variation));
+    }
+
+    /**
+     * Build the standard whitelisting result map from a variation.
+     *
+     * @param whitelistedVariation Variation to wrap, or null
+     * @return map with variation / variationName / variationId, or null
+     */
+    private static Map<String, Object> whitelistingResultMap(Variation whitelistedVariation) {
+        // No forced variation to wrap
+        if (whitelistedVariation == null) {
+            return null;
+        }
+        // Shape expected by checkCampaignWhitelisting / callers
+        Map<String, Object> result = new HashMap<>();
+        result.put("variation", whitelistedVariation);
+        result.put("variationName", whitelistedVariation.getName());
+        result.put("variationId", whitelistedVariation.getId());
+        return result;
     }
 }

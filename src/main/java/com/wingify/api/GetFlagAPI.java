@@ -409,9 +409,38 @@ public class GetFlagAPI {
             List<Campaign> rolloutRulesToEvaluate = new ArrayList<>();
             for (Campaign rule : rollOutRules) {
                 Map<String, Object> evaluateRuleResult = RuleEvaluationUtil.evaluateRule(serviceContainer, feature, rule, context, evaluatedFeatureMap, new HashMap<>(), storageService, decision);
-                boolean preSegmentationResult = (Boolean) evaluateRuleResult.get("preSegmentationResult");
-                // If pre-segmentation passes, add the rule to the list of rules to evaluate
-                if (preSegmentationResult) {
+                boolean isForceUserApplicable = (Boolean) evaluateRuleResult.get(Constants.KEY_FORCED_USER_CHECK);
+                // Combined eligibility from force lists, MEG, and targeting: Force Off skips the rule; Force On applies variation and skips traffic.
+                if (isForceUserApplicable) {
+                    Variation whitelistedObject = (Variation) evaluateRuleResult.get("whitelistedObject");
+                    if (whitelistedObject != null) {
+                        // Forced IN: apply rollout experience and skip traffic
+                        isFlagEnabled = true;
+                        // Use forced variation variables and open the gate for experiment rules
+                        variablesToReturn = whitelistedObject.getVariables() != null ? whitelistedObject.getVariables() : new ArrayList<>();
+                        shouldCheckForExperimentsRules = true;
+                        // Remember which rollout + variation won for this feature
+                        Map<String, Object> featureMap = new HashMap<>();
+                        featureMap.put("rolloutId", rule.getId());
+                        featureMap.put("rolloutKey", rule.getKey());
+                        featureMap.put("rolloutVariationId", whitelistedObject.getId());
+                        evaluatedFeatureMap.put(featureKey, featureMap);
+                        updateIntegrationsDecisionObject(rule, whitelistedObject, passedRulesInformation, decision);
+
+                        // Track variation-shown for this forced rollout (same as Testing force)
+                        EventArchPayload whitelistPayload = (EventArchPayload) evaluateRuleResult.get("payload");
+                        if (whitelistPayload != null) {
+                            isVariationShownFired = true;
+                            // Gateway: send now; otherwise queue for batch send
+                            if (serviceContainer.getSettingsManager().isGatewayServiceProvided) {
+                                sendImpressionForVariationShown(serviceContainer, rule.getId(), whitelistedObject.getId(), context, whitelistPayload);
+                            } else {
+                                batchPayloads.add(whitelistPayload);
+                            }
+                        }
+                        break;
+                    }
+
                     rolloutRulesToEvaluate.add(rule);
                     Map<String, Object> featureMap = new HashMap<>();
                     featureMap.put("rolloutId", rule.getId());
