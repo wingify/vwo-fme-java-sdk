@@ -5,10 +5,19 @@ on:
     branches: [ master ]
   pull_request:
     branches: [ master ]
+  workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: 'Skip the CI matrix and run release only (manual dispatch)'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build:
-    if: "!contains(toJSON(github.event.commits.*.message), '[skip-ci]')"
+    if: |
+      !contains(toJSON(github.event.commits.*.message), '[skip-ci]') &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.skip_tests == 'true')
     name: Test on java ${{ matrix.java_version }} and ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -51,5 +60,90 @@ jobs:
           channel-id: 'vwo-fs-fme-sdk-job-status'
           slack-message: "<!here> Java FME SDK Test on *Java-${{ matrix.java_version }}* and *${{ matrix.os }}* got *${{job.status}}* ${{job.status == 'success' && ':heavy_check_mark:' || ':x:'}} \nCommit: `${{github.event.head_commit.message}}`. \nCheck the latest build: https://github.com/wingify/wingify-fme-java-sdk/actions"
           color: "${{job.status == 'success' && '#00FF00' || '#FF0000'}}"
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_NOTIFICATIONS_BOT_TOKEN }}
+
+  release:
+    needs: build
+    if: |
+      always() &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/master' &&
+      (needs.build.result == 'success' || github.event.inputs.skip_tests == 'true')
+    name: Release to Maven Central
+    runs-on: ubuntu-latest
+    environment: prod
+    concurrency:
+      group: maven-central-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java 8
+        uses: actions/setup-java@v4
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+          cache: maven
+          server-id: central
+          server-username: MAVEN_USERNAME
+          server-password: MAVEN_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+
+      - name: Resolve version
+        id: meta
+        run: |
+          VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Run release script
+        env:
+          MAVEN_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: ./scripts/release.sh
+
+      - name: GitHub release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.meta.outputs.version }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          TITLE="${TAG}"
+          EXISTING="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+          echo "latest=${EXISTING:-<none>} tag=${TAG} title=${TITLE}"
+          if [ "${EXISTING#v}" = "$VERSION" ]; then
+            echo "Latest GitHub release already matches ${TAG}. Skipping."
+            exit 0
+          fi
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { capture=1 }
+            capture && seen && /^## \[/ { exit }
+            capture { print; seen=1 }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::CHANGELOG.md has no section for ${VERSION}"
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes-file notes.md
+          else
+            gh release create "$TAG" --title "$TITLE" --notes-file notes.md --target "$TAG" --verify-tag
+          fi
+
+      - name: Notification
+        if: always()
+        uses: wingify/slack-github-action@v1.15.1-wingify
+        with:
+          channel-id: 'vwo-fs-fme-sdk-job-status'
+          slack-message: "${{ job.status == 'success' && format('<!here> :rocket: *Java FME {0}*\n*VWO* & *Wingify* published to Maven Central.\n<https://github.com/{1}/releases/latest|Latest release> · <https://github.com/{1}/actions/runs/{2}|View run>', steps.meta.outputs.version || github.ref_name, github.repository, github.run_id) || format('<!here> Java FME Maven release *{0}* failed :x:\nhttps://github.com/{1}/actions/runs/{2}', steps.meta.outputs.version || github.ref_name, github.repository, github.run_id) }}"
+          color: "${{ job.status == 'success' && '#00FF00' || '#FF0000' }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_NOTIFICATIONS_BOT_TOKEN }}

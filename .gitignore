@@ -34,3 +34,5 @@ hs_err_pid*
 target/*
 /target/
 .vscode/*
+pom.xml.release.bak
+.flattened-pom.xml
