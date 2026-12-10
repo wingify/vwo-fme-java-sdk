@@ -121,8 +121,7 @@ public class ImpressionUtil {
                             serviceContainer.getSettingsManager(),
                             payloadMaps,
                             serviceContainer.getSettingsManager().accountId,
-                            serviceContainer.getSettingsManager().sdkKey,
-                            null
+                            serviceContainer.getSettingsManager().sdkKey
                     );
                     serviceContainer.getLoggerService().log(LogLevelEnum.DEBUG, "BATCH_IMPRESSION_SUCCESS", new HashMap<String, Object>() {
                         {

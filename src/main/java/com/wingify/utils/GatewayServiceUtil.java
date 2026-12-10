@@ -108,7 +108,7 @@ public class GatewayServiceUtil {
             );
             request.setRetryConfig(networkInstance.getRetryConfig());
             // send the request
-            ResponseModel response = networkInstance.post(request, null);
+            ResponseModel response = networkInstance.post(request);
             return response.getData();
         } catch (Exception e) {
             serviceContainer.getLoggerService().log(LogLevelEnum.ERROR, "ERROR_SENDING_DATA_TO_GATEWAY", new HashMap<String, Object>() {

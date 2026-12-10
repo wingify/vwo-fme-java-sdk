@@ -108,11 +108,20 @@ public class UsageStatsUtil {
         // Get Java version
         data.put("lv", System.getProperty("java.version"));
 
-        // check if the batch event data is not null
-        if (options.getBatchEventData() != null) {
-            data.put("eb", 1);
-        }
+        // Event batching (eb) is set by WingifyBuilder.initBatching once the queue is actually started
         this.usageStatsData = data;
+    }
+
+    /**
+     * Marks event batching as used. Called once the batch queue has actually started,
+     * including when it runs with the default settings.
+     */
+    public void markEventBatchingUsed() {
+        // Nothing was collected (usage stats disabled or already sent), so leave it empty
+        if (usageStatsData.isEmpty()) {
+            return;
+        }
+        usageStatsData.put("eb", 1);
     }
 
     /**

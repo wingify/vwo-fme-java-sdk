@@ -208,6 +208,8 @@ To customize the SDK further, additional parameters can be passed to the `init()
 | `setIntegrations`               | Callback function for integrating with third-party analytics services.                                                                                      | No           | Function | See [Integrations](#integrations) section |
 | `setIsAliasingEnabled`         | Enable user aliasing functionality. Requires gateway service to be configured.                                                                              | No           | Boolean  | see [UserAliasing](#UserAliasing) section                        |
 | `setProxyUrl`                  | Custom proxy URL for redirecting all SDK network requests (settings, tracking, etc.) through your own proxy server.                                        | No           | String   | see [Proxy](#proxy) section                        |
+| `setBatchEventData`            | Tune event batching (`eventsPerRequest`, `requestTimeInterval`, `flushCallback`). Defaults are 100 events or 3 seconds.                                     | No           | Object   | see [Batch Events](#batch-events) section |
+| `setIsBatchingDisabled`        | Set to `true` to send each event immediately instead of batching. Batching also stays off when a gateway is configured.                                     | No           | Boolean  | `true` |
 
 Refer to the [official VWO documentation](https://developers.vwo.com/v2/docs/fme-java-install) for additional parameter details.
 
@@ -615,6 +617,76 @@ wingifyInitOptions.setAccountId(123456);
 wingifyInitOptions.setPollInterval(60000); // Set the poll interval to 60 seconds
 
 Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+```
+
+</details>
+
+### Batch Events
+
+Event batching is on by default. Impression, track, and attribute events are queued and sent together when **100 events** accumulate or **3 seconds** pass, whichever comes first. Call `flushEvents()` to send immediately; it sends every queued event, including ones added while it is sending, and returns `true` if all batches were sent.
+
+Set `setIsBatchingDisabled(true)` to send each event immediately. Batching also stays off when a gateway service is configured, because the gateway handles it.
+
+Use `setBatchEventData` to change the batch size, interval, or to receive a `flushCallback` after each send. `eventsPerRequest` must be between 1 and 5000, and `requestTimeInterval` must be greater than 0; invalid values fall back to the defaults.
+
+Call `shutdown()` before your application exits so queued events are not lost. It:
+
+- stops settings polling,
+- releases the batch queue, so events tracked after this point are sent immediately,
+- sends all queued events, retrying up to 3 times (waiting 1 second, then 2 seconds) if sending fails.
+
+Calling `shutdown()` again does nothing. If all 3 attempts fail, an error is logged and the remaining events are dropped.
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
+```java
+import com.vwo.VWO;
+import com.vwo.models.user.VWOInitOptions;
+import com.wingify.models.BatchEventData;
+
+VWOInitOptions vwoInitOptions = new VWOInitOptions();
+vwoInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+vwoInitOptions.setAccountId(123456);
+
+BatchEventData batchEventData = new BatchEventData();
+batchEventData.setEventsPerRequest(100);
+batchEventData.setRequestTimeInterval(3);
+vwoInitOptions.setBatchEventData(batchEventData);
+// optional: vwoInitOptions.setIsBatchingDisabled(true);
+
+VWO vwoInstance = VWO.init(vwoInitOptions);
+// ... getFlag / trackEvent ...
+vwoInstance.flushEvents();
+vwoInstance.shutdown();
+```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```java
+import com.wingify.Wingify;
+import com.wingify.models.user.WingifyInitOptions;
+import com.wingify.models.BatchEventData;
+
+WingifyInitOptions wingifyInitOptions = new WingifyInitOptions();
+wingifyInitOptions.setSdkKey("32-alpha-numeric-sdk-key");
+wingifyInitOptions.setAccountId(123456);
+
+BatchEventData batchEventData = new BatchEventData();
+batchEventData.setEventsPerRequest(100);
+batchEventData.setRequestTimeInterval(3);
+wingifyInitOptions.setBatchEventData(batchEventData);
+// optional: wingifyInitOptions.setIsBatchingDisabled(true);
+
+Wingify wingifyInstance = Wingify.init(wingifyInitOptions);
+// ... getFlag / trackEvent ...
+wingifyInstance.flushEvents();
+wingifyInstance.shutdown();
 ```
 
 </details>

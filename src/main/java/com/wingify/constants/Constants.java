@@ -26,14 +26,17 @@ public class Constants {
   public static final int HTTP_OK = 200;
   public static final int HTTP_MULTIPLE_CHOICES = 300;
   public static final int HTTP_BAD_REQUEST = 400;
+  public static final int HTTP_PAYLOAD_TOO_LARGE = 413;
 
   public static final int SEED_VALUE = 1;
   public static final int MAX_EVENTS_PER_REQUEST = 5000;
-  public static final int DEFAULT_REQUEST_TIME_INTERVAL = 600; // 10 * 60(secs) = 600 secs i.e. 10 minutes
+  public static final int DEFAULT_REQUEST_TIME_INTERVAL = 3; // seconds
   public static final int DEFAULT_EVENTS_PER_REQUEST = 100;
+  public static final int SHUTDOWN_FLUSH_MAX_ATTEMPTS = 3;
+  public static final long SHUTDOWN_FLUSH_RETRY_DELAY_MS = 1000; // doubled after each failed attempt
   public static final String WINGIFY_SDK_NAME = "wingify-fme-java-sdk";
   public static final String VWO_SDK_NAME = "vwo-fme-java-sdk";
-  public static final String SDK_VERSION = "1.70.0";
+  public static final String SDK_VERSION = "1.75.0";
   public static final long SETTINGS_EXPIRY = 10000000;
   public static final long SETTINGS_TIMEOUT = 50000;
 

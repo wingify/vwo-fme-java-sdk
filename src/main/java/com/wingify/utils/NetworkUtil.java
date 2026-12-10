@@ -28,7 +28,6 @@ import com.wingify.enums.CampaignTypeEnum;
 import com.wingify.enums.EventEnum;
 import com.wingify.enums.HeadersEnum;
 import com.wingify.enums.UrlEnum;
-import com.wingify.models.FlushInterface;
 import com.wingify.models.request.Event;
 import com.wingify.models.request.EventArchData;
 import com.wingify.models.request.EventArchPayload;
@@ -395,7 +394,7 @@ public class NetworkUtil {
             
             NetworkManager.getInstance().getExecutorService().execute(() -> {
                 try {
-                    ResponseModel response = NetworkManager.getInstance().post(request, null);
+                    ResponseModel response = NetworkManager.getInstance().post(request);
                     if (response != null && response.getStatusCode() >= Constants.HTTP_OK && response.getStatusCode() < Constants.HTTP_MULTIPLE_CHOICES) {
                         // Check if there were retries - send debug event
                         if (response.getTotalAttempts() > 0) {
@@ -456,12 +455,15 @@ public class NetworkUtil {
 
     /**
      * Sends a batch POST request to the VWO server with the specified payload and account details.
+     * The caller decides what to do with the result (retry, callback, logging).
      *
-     * @param payload   The payload data to be sent in the request body. This can include event-related information.
-     * @param accountId The account ID to associate with the request, used as a query parameter.
-     * @param sdkKey    The API key to authenticate the request in the headers.
+     * @param settingsManager The settings manager that provides the collector host, protocol, port, and prefix.
+     * @param payload         The payload data to be sent in the request body. This can include event-related information.
+     * @param accountId       The account ID to associate with the request, used as a query parameter.
+     * @param sdkKey          The API key to authenticate the request in the headers.
+     * @return The server response, or null if the request could not be built.
      */
-    public static Boolean sendPostBatchRequest(SettingsManager settingsManager, Object payload, int accountId, String sdkKey, FlushInterface flushCallback) {
+    public static ResponseModel sendPostBatchRequest(SettingsManager settingsManager, Object payload, int accountId, String sdkKey) {
         // Create the batch payload
         Map<String, Object> batchPayload = new HashMap<>();
         batchPayload.put("ev", payload);
@@ -492,13 +494,8 @@ public class NetworkUtil {
         );
         requestModel.setRetryConfig(NetworkManager.getInstance().getRetryConfig());
 
-        // Send the request asynchronously
-        ResponseModel response = NetworkManager.getInstance().post(requestModel, flushCallback);  // Return the result of postAsync 
-        if (response != null && response.getStatusCode() >= Constants.HTTP_OK && response.getStatusCode() < Constants.HTTP_MULTIPLE_CHOICES) {
-            return true;
-        } else {
-            return false;
-        }
+        // Send and return the response so the batch queue can read the status code
+        return NetworkManager.getInstance().post(requestModel);
     }
 
     /**
@@ -528,7 +525,7 @@ public class NetworkUtil {
         
         NetworkManager.getInstance().getExecutorService().execute(() -> {
             try {
-                ResponseModel response = NetworkManager.getInstance().post(request, null);
+                ResponseModel response = NetworkManager.getInstance().post(request);
                 if (response != null && response.getStatusCode() >= Constants.HTTP_OK && response.getStatusCode() < Constants.HTTP_MULTIPLE_CHOICES) {
                     UsageStatsUtil.getInstance().clearUsageStats();
                 } else {
@@ -762,6 +759,7 @@ public class NetworkUtil {
         initConfig.put("pollInterval", options.getPollInterval());
         initConfig.put("gatewayService", options.getGatewayService());
         initConfig.put("isUsageStatsDisabled", options.getIsUsageStatsDisabled());
+        initConfig.put("isBatchingDisabled", options.getIsBatchingDisabled());
         initConfig.put("_wingify_meta", options.getWingifyMetaData());
         initConfig.put("isAliasingEnabled", options.getIsAliasingEnabled());
         initConfig.put("isViaVWO", options.getIsViaVWO());

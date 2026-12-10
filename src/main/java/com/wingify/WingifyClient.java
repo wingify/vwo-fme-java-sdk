@@ -27,12 +27,13 @@ import com.wingify.models.Settings;
 import com.wingify.models.user.WingifyInitOptions;
 import com.wingify.packages.logger.enums.LogLevelEnum;
 import com.wingify.utils.AliasingUtil;
+import com.wingify.services.BatchEventQueue;
 import com.wingify.services.InternalEventsSamplingService;
 import com.wingify.utils.DataTypeUtil;
 import com.wingify.utils.LogMessageUtil;
 import com.wingify.utils.SettingsUtil;
-import com.wingify.services.BatchEventQueue;
 import com.wingify.utils.EventUtil;
+import com.wingify.constants.Constants;
 import com.wingify.enums.EventEnum;
 import com.wingify.enums.ApiEnum;
 import com.wingify.utils.UserIdUtil;
@@ -53,8 +54,8 @@ public class WingifyClient {
             configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         }
     };
-    private BatchEventQueue batchEventQueue;
     private WingifyBuilder wingifyBuilder;
+    private boolean isShutdown = false;
 
     public WingifyClient(String settings, WingifyBuilder wingifyBuilder) {
         try {
@@ -346,25 +347,112 @@ public class WingifyClient {
         setAttribute(attributeMap, context);
     }
 
+    /**
+     * Sends every queued event now and waits for the result.
+     *
+     * @return true when the send succeeded or nothing was queued; false when batching
+     *         is not enabled or the send failed.
+     */
     public boolean flushEvents() {
-        int accountId = this.processedSettings.getAccountId(); // Fetch account ID from settings
-        if (this.batchEventQueue != null) {
-            // Access the size of the batchQueue directly
-            wingifyBuilder.getLoggerService().log(LogLevelEnum.DEBUG, String.format(
-                "Flushing events for accountId: %d. Queue size: %d",
-                accountId,
-                this.batchEventQueue.getBatchQueue().size()  // Get the size of the actual batchQueue
-            ));
-    
-            // Call flushAndClearInterval to clear the queue and flush events
-            return this.batchEventQueue.flushAndClearInterval();
-        } else {
+        // Account ID is only used for logging, so fall back to 0 if settings are missing
+        int accountId = this.processedSettings != null ? this.processedSettings.getAccountId() : 0;
+        BatchEventQueue batchEventQueue = this.wingifyBuilder.getBatchEventQueue();
+
+        // Batching is off (disabled, gateway, or already shut down), so there is nothing to flush
+        if (batchEventQueue == null) {
             wingifyBuilder.getLoggerService().log(LogLevelEnum.ERROR, "BATCHING_NOT_ENABLED", new HashMap<String, Object>() {{
                 put("an", ApiEnum.FLUSH_EVENTS.getValue());
                 put("accountId", accountId);
             }});
             return false;
         }
+
+        // Log the queue size, then send everything and wait
+        wingifyBuilder.getLoggerService().log(LogLevelEnum.DEBUG, String.format(
+            "Flushing events for accountId: %d. Queue size: %d",
+            accountId,
+            batchEventQueue.getBatchQueue().size()
+        ));
+        return batchEventQueue.flushAllAndWait();
+    }
+
+    /**
+     * Stops settings polling, detaches and closes the batch queue, then flushes the
+     * queued events, retrying up to 3 times. Call it before the process exits so no
+     * events are lost. A second call is a no-op.
+     */
+    public void shutdown() {
+        try {
+            wingifyBuilder.getLoggerService().log(LogLevelEnum.DEBUG, "API_CALLED", new HashMap<String, Object>() {{
+                put("apiName", ApiEnum.SHUTDOWN.getValue());
+            }});
+
+            // Only shut down once; later calls just log and return
+            if (this.isShutdown) {
+                wingifyBuilder.getLoggerService().log(LogLevelEnum.INFO, "SHUTDOWN_ALREADY_COMPLETED", new HashMap<String, Object>());
+                return;
+            }
+            this.isShutdown = true;
+
+            // Stop fetching settings in the background
+            wingifyBuilder.stopPolling();
+
+            // Batching is off, so there is nothing to flush
+            BatchEventQueue batchEventQueue = wingifyBuilder.getBatchEventQueue();
+            if (batchEventQueue == null) {
+                wingifyBuilder.getLoggerService().log(LogLevelEnum.INFO, "SHUTDOWN_COMPLETED_WITHOUT_FLUSH", new HashMap<String, Object>());
+                return;
+            }
+
+            // Detach first so events tracked from now on are sent on their own, then close the queue
+            wingifyBuilder.setBatchEventQueue(null);
+            batchEventQueue.close();
+
+            // Send what is left; log an error if every attempt failed
+            if (flushWithRetries(batchEventQueue)) {
+                wingifyBuilder.getLoggerService().log(LogLevelEnum.INFO, "SHUTDOWN_COMPLETED_WITH_FLUSH", new HashMap<String, Object>());
+            } else {
+                wingifyBuilder.getLoggerService().log(LogLevelEnum.ERROR, "SHUTDOWN_FLUSH_FAILED", new HashMap<String, Object>() {{
+                    put("attempts", Constants.SHUTDOWN_FLUSH_MAX_ATTEMPTS);
+                    put("an", ApiEnum.SHUTDOWN.getValue());
+                }});
+            }
+        } catch (Exception exception) {
+            wingifyBuilder.getLoggerService().log(LogLevelEnum.ERROR, "EXECUTION_FAILED", new HashMap<String, Object>() {{
+                put("apiName", ApiEnum.SHUTDOWN.getValue());
+                put("err", exception.getMessage());
+                put("an", ApiEnum.SHUTDOWN.getValue());
+            }});
+        }
+    }
+
+    /**
+     * Flushes a queue, retrying with a growing wait (1s, then 2s) when a send fails.
+     * Failed events are put back in the queue, so each attempt retries what is left.
+     *
+     * @param batchEventQueue The queue to flush.
+     * @return true when the queue was fully sent within the allowed attempts, false otherwise.
+     */
+    private boolean flushWithRetries(BatchEventQueue batchEventQueue) {
+        long delayMs = Constants.SHUTDOWN_FLUSH_RETRY_DELAY_MS;
+        for (int attempt = 1; attempt <= Constants.SHUTDOWN_FLUSH_MAX_ATTEMPTS; attempt++) {
+            if (batchEventQueue.flushAllAndWait()) {
+                return true;
+            }
+
+            // Wait before the next attempt, doubling the wait each time
+            if (attempt < Constants.SHUTDOWN_FLUSH_MAX_ATTEMPTS) {
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException interruptedException) {
+                    // Someone wants this thread to stop, so give up retrying
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+                delayMs *= 2;
+            }
+        }
+        return false;
     }
 
      /**

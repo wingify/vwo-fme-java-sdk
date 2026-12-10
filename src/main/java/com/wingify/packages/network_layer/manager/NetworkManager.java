@@ -58,7 +58,7 @@ public class NetworkManager {
    * - Max pool size: Maximum threads under load (configurable)
    * - Queue size: Tasks waiting in queue (configurable)
    * - Keep alive: Idle threads above core are terminated after timeout
-   * - CallerRunsPolicy: If queue is full, caller thread executes the task
+   * - Rejection: If the queue is full, the task is dropped after a warning is logged
    * @return The configured ExecutorService.
    */
   private ExecutorService createThreadPool() {
@@ -68,7 +68,13 @@ public class NetworkManager {
         Constants.THREAD_POOL_KEEP_ALIVE_SECONDS,
         TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(this.queueSize),
-        new ThreadPoolExecutor.DiscardPolicy()
+        // Pool and queue are both full: drop the task, but log it so the loss is visible
+        (runnable, executor) -> {
+          if (this.loggerService != null) {
+            this.loggerService.log(LogLevelEnum.WARN,
+                "Network task dropped because the thread pool queue is full");
+          }
+        }
     );
   }
 
@@ -282,29 +288,30 @@ public class NetworkManager {
 
   /**
    * Synchronously sends a POST request to the server.
-   * @param request - The RequestModel containing the URL, headers, and body of the POST request.
-   * @return
+   *
+   * @param request The RequestModel containing the URL, headers, and body of the POST request.
+   * @return The response from the server, or null if the request could not be built.
    */
-  public ResponseModel post(RequestModel request, FlushInterface flushCallback) {
-    ResponseModel response = null;
+  public ResponseModel post(RequestModel request) {
+    // Merge global config into the request; give up if it cannot be built
     RequestModel networkOptions = createRequest(request);
     if (networkOptions == null) {
       return null;
-    } 
-    // Perform the actual POST request
-    response = client.POST(request);
-
-    // Handle the response and trigger callback based on success or failure
-    if (response != null && response.getStatusCode() >= Constants.HTTP_OK && response.getStatusCode() < Constants.HTTP_MULTIPLE_CHOICES) {
-        if (flushCallback != null) {
-            flushCallback.onFlush(null, request.getBody().toString());  // Success, pass response body to callback
-        }
-    } else {
-        if (flushCallback != null) {
-            flushCallback.onFlush("Failed with status code: " + response.getStatusCode(), null);  // Failure, pass error message
-        }
     }
-    return response;
+    return client.POST(request);
+  }
+
+  /**
+   * Synchronously sends a POST request to the server.
+   *
+   * @param request       The RequestModel containing the URL, headers, and body of the POST request.
+   * @param flushCallback Ignored. BatchEventQueue now invokes the flush callback itself.
+   * @return The response from the server, or null if the request could not be built.
+   * @deprecated Use {@link #post(RequestModel)} instead.
+   */
+  @Deprecated
+  public ResponseModel post(RequestModel request, FlushInterface flushCallback) {
+    return post(request);
   }
 
   /**

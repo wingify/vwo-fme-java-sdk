@@ -22,7 +22,8 @@ public enum ApiEnum {
     SET_ATTRIBUTE("setAttribute"),
     FLUSH_EVENTS("flushEvents"),
     UPDATE_SETTINGS("updateSettings"),
-    SET_ALIAS("setAlias");
+    SET_ALIAS("setAlias"),
+    SHUTDOWN("shutdown");
 
 
     private final String value;

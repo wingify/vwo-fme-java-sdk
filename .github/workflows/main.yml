@@ -133,10 +133,14 @@ jobs:
             echo "::error::CHANGELOG.md has no section for ${VERSION}"
             exit 1
           fi
+          if ! git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "refs/tags/${TAG}$"; then
+            echo "::warning::Tag ${TAG} is not on origin yet — skipping GitHub Release (push the tag, then re-run this workflow or create the release manually)"
+            exit 0
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "$TITLE" --notes-file notes.md
           else
-            gh release create "$TAG" --title "$TITLE" --notes-file notes.md --target "$TAG" --verify-tag
+            gh release create "$TAG" --title "$TITLE" --notes-file notes.md --verify-tag
           fi
 
       - name: Notification

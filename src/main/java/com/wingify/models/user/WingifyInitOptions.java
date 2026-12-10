@@ -38,6 +38,7 @@ public class WingifyInitOptions {
 
     private WingifyBuilder wingifyBuilder;
     private BatchEventData batchEventData;
+    private Boolean isBatchingDisabled = false;
 
     private Map<String, Object> gatewayService = new HashMap<>();
     private Boolean isUsageStatsDisabled = false;
@@ -142,6 +143,24 @@ public class WingifyInitOptions {
 
     public void setBatchEventData(BatchEventData batchEventData) {
         this.batchEventData = batchEventData;
+    }
+
+    /**
+     * Returns whether SDK event batching is disabled.
+     *
+     * @return true when the customer has opted out of default batching.
+     */
+    public Boolean getIsBatchingDisabled() {
+        return isBatchingDisabled;
+    }
+
+    /**
+     * Disables SDK event batching when true, so each event is sent immediately.
+     *
+     * @param isBatchingDisabled true to opt out of default batching.
+     */
+    public void setIsBatchingDisabled(Boolean isBatchingDisabled) {
+        this.isBatchingDisabled = isBatchingDisabled;
     }
 
     public Boolean getIsUsageStatsDisabled() {

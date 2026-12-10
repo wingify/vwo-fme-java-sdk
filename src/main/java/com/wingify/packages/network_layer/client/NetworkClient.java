@@ -27,6 +27,7 @@ import com.wingify.enums.EventEnum;
 import com.wingify.models.user.RetryConfig;
 
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -81,28 +82,19 @@ public class NetworkClient implements NetworkClientInterface {
         int statusCode = connection.getResponseCode();
         responseModel.setStatusCode(statusCode);
 
-        String contentType = connection.getHeaderField("Content-Type");
-
         // Check for 400 Bad Request - reject immediately without retry
         if (statusCode == Constants.HTTP_BAD_REQUEST) {
+          // Read and discard the error body so the connection can be reused
+          drainAndClose(connection.getErrorStream());
           String error = "Bad Request. Status Code: 400";
           responseModel.setError(new Exception(error));
           responseModel.setTotalAttempts(attempt);
           return responseModel;
         }
 
-        // Check for success
-        if (statusCode == Constants.HTTP_OK && (contentType == null || contentType.contains("application/json"))) {
-          BufferedReader in = new BufferedReader(new InputStreamReader(connection.getInputStream()));
-          String inputLine;
-          StringBuilder response = new StringBuilder();
-
-          while ((inputLine = in.readLine()) != null) {
-            response.append(inputLine);
-          }
-          in.close();
-
-          responseModel.setData(response.toString());
+        // Any 2xx status counts as success
+        if (isSuccessStatus(statusCode)) {
+          responseModel.setData(readAndClose(connection.getInputStream()));
           responseModel.setTotalAttempts(attempt);
           
           // If there were retries, set the last error
@@ -216,24 +208,17 @@ public class NetworkClient implements NetworkClientInterface {
 
         // Check for 400 Bad Request - reject immediately without retry
         if (statusCode == Constants.HTTP_BAD_REQUEST) {
+          // Read and discard the error body so the connection can be reused
+          drainAndClose(connection.getErrorStream());
           String error = "Bad Request. Status Code: 400";
           responseModel.setError(new Exception(error));
           responseModel.setTotalAttempts(attempt);
           return responseModel;
         }
 
-        // Check for success
-        if (statusCode == Constants.HTTP_OK) {
-          BufferedReader in = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
-          StringBuilder response = new StringBuilder();
-          String inputLine;
-
-          while ((inputLine = in.readLine()) != null) {
-            response.append(inputLine);
-          }
-          in.close();
-
-          responseModel.setData(response.toString());
+        // Any 2xx status counts as success
+        if (isSuccessStatus(statusCode)) {
+          responseModel.setData(readAndClose(connection.getInputStream()));
           responseModel.setTotalAttempts(attempt);
 
           // If there were retries, set the last error
@@ -293,6 +278,69 @@ public class NetworkClient implements NetworkClientInterface {
       attempt++;
     }
     return responseModel;
+  }
+
+  /**
+   * Checks whether an HTTP status code is in the 2xx success range.
+   *
+   * @param statusCode The HTTP status code to check.
+   * @return true for 200-299, false otherwise.
+   */
+  private static boolean isSuccessStatus(int statusCode) {
+    return statusCode >= Constants.HTTP_OK && statusCode < Constants.HTTP_MULTIPLE_CHOICES;
+  }
+
+  /**
+   * Reads a response body as a UTF-8 string and closes the stream.
+   *
+   * @param stream The response stream to read; may be null.
+   * @return The body text, or an empty string when the stream is null.
+   * @throws Exception If reading the stream fails.
+   */
+  private static String readAndClose(InputStream stream) throws Exception {
+    // Some responses (e.g. 204) have no body
+    if (stream == null) {
+      return "";
+    }
+    BufferedReader in = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
+    try {
+      // Collect every line into one string
+      StringBuilder response = new StringBuilder();
+      String inputLine;
+      while ((inputLine = in.readLine()) != null) {
+        response.append(inputLine);
+      }
+      return response.toString();
+    } finally {
+      // Always close so the connection goes back to the keep-alive pool
+      in.close();
+    }
+  }
+
+  /**
+   * Reads and discards the rest of a response body, then closes the stream.
+   * HttpURLConnection only reuses a connection once its body has been fully read.
+   *
+   * @param stream The response stream to drain; may be null.
+   */
+  private static void drainAndClose(InputStream stream) {
+    if (stream == null) {
+      return;
+    }
+    try {
+      // Read until the end of the body and throw the bytes away
+      byte[] buffer = new byte[1024];
+      while (stream.read(buffer) != -1) {
+        // nothing to do with the bytes
+      }
+    } catch (Exception ignored) {
+    } finally {
+      // Close quietly; a failure here should not hide the original 400
+      try {
+        stream.close();
+      } catch (Exception ignored) {
+      }
+    }
   }
 
   /**

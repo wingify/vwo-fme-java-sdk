@@ -9,6 +9,10 @@
 
   "CLIENT_INITIALIZED": "{brand} Client initialized",
 
+  "SHUTDOWN_ALREADY_COMPLETED": "SDK shutdown has already been completed",
+  "SHUTDOWN_COMPLETED_WITH_FLUSH": "SDK shutdown completed after flushing queued events",
+  "SHUTDOWN_COMPLETED_WITHOUT_FLUSH": "SDK shutdown completed without flushing events because batching was not enabled",
+
   "STORED_VARIATION_FOUND": "Variation {variationKey} found in storage for the user {userId} for the {experimentType} experiment:{experimentKey}",
 
   "USER_PART_OF_CAMPAIGN": "User ID:{userId} is {notPart} part of experiment: {campaignKey}",

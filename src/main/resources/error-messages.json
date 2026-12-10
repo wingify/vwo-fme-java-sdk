@@ -43,8 +43,9 @@
 
   "VALUES_MISMATCH_BATCHING_NOT_ENABLED": "Values mismatch from the expectation of both parameters. Batching not initialized.",
   "INVALID_EVENTS_PER_REQUEST_VALUE": "Events_per_request values is invalid (should be greater than 0 and less than 5000). Using default value of events_per_request parameter : 100",
-  "INVALID_REQUEST_TIME_INTERVAL_VALUE": "Request_time_interval values is invalid (should be greater than 0). Using default value of request_time_interval parameter : 600",
-  "BATCHING_NOT_ENABLED": "Batching is not enabled. Pass batchEventData in the SDK configuration while invoking init API.",
+  "INVALID_REQUEST_TIME_INTERVAL_VALUE": "Request_time_interval values is invalid (should be greater than 0). Using default value of request_time_interval parameter : 3",
+  "BATCHING_NOT_ENABLED": "Batching is not enabled. It is on by default unless isBatchingDisabled is true or a gateway service is configured.",
+  "CONFIG_BATCH_EVENT_LIMIT_EXCEEDED": "Batch event limit exceeded for account ID: {accountId} at {endPoint}. Events in this request: {batchSize}. Failed events were put back at the front of the queue.",
 
   "ERROR_CHECKING_FEATURE_IN_USER_STORAGE": "Error while checking feature in user storage. Got error: {err}",
 
@@ -52,6 +53,7 @@
 
   "ERROR_EVALUATING_RULE": "Error occurred while evaluating rule. Error: {err}",
   "BATCH_FLUSH_FAILED": "Failed to send batch events. Re-enqueuing events for retry.",
+  "SHUTDOWN_FLUSH_FAILED": "Shutdown could not flush pending batched events after {attempts} attempt(s). Batching resources were released and those events were dropped.",
   "ERROR_PARSING_GATEWAY_URL": "Error occurred while parsing gateway service URL: {err}",
   "ERROR_PARSING_PROXY_URL": "Error occurred while parsing proxy URL: {err}",
 

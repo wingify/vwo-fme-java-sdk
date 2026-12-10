@@ -18,6 +18,8 @@ package com.wingify;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.wingify.constants.Constants;
 import com.wingify.enums.ApiEnum;
+import com.wingify.models.BatchEventData;
+import com.wingify.models.FlushInterface;
 import com.wingify.models.Settings;
 import com.wingify.models.user.WingifyInitOptions;
 import com.wingify.packages.logger.enums.LogLevelEnum;
@@ -46,6 +48,8 @@ public class WingifyBuilder {
     private boolean isValidPollIntervalPassedFromInit = false;
     private LoggerService loggerService;
     private BatchEventQueue batchEventQueue;
+    private volatile boolean isPollingStopped = false;
+    private Thread pollingThread;
 
     public WingifyBuilder(WingifyInitOptions options) {
         this.options = options;
@@ -230,6 +234,30 @@ public class WingifyBuilder {
     }
 
     /**
+     * Sets the batch event queue. Shutdown passes null to detach the queue after
+     * the remaining events have been flushed.
+     *
+     * @param batchEventQueue The queue to store, or null to detach it.
+     */
+    public void setBatchEventQueue(BatchEventQueue batchEventQueue) {
+        this.batchEventQueue = batchEventQueue;
+    }
+
+    /**
+     * Stops the settings polling loop so shutdown can complete.
+     * Safe to call when polling was never started.
+     */
+    public void stopPolling() {
+        // Tell the loop to exit on its next check
+        this.isPollingStopped = true;
+
+        // Wake the thread if it is sleeping between polls so it exits right away
+        if (this.pollingThread != null) {
+            this.pollingThread.interrupt();
+        }
+    }
+
+    /**
      * Initializes the polling with the provided poll interval.
      * @return The instance of this builder.
      */
@@ -238,7 +266,7 @@ public class WingifyBuilder {
             // this is to check if the poll_interval passed in options is valid
             isValidPollIntervalPassedFromInit = true;
             try {
-                new Thread(this::checkAndPoll).start();
+                startPollingThread();
             } catch (Exception e) {
                 loggerService.log(LogLevelEnum.ERROR, "Error occurred while initializing polling, Error: " + e.getMessage());
             }
@@ -285,8 +313,19 @@ public class WingifyBuilder {
         }
 
         if (shouldCheckAndPoll && !isValidPollIntervalPassedFromInit && processedSettings != null) {
-            new Thread(this::checkAndPoll).start();
+            startPollingThread();
         }
+    }
+
+    /**
+     * Starts the settings polling loop on a named daemon thread and keeps a
+     * reference to it so stopPolling can interrupt it.
+     */
+    private void startPollingThread() {
+        // Daemon thread so polling never keeps the JVM alive on exit
+        this.pollingThread = new Thread(this::checkAndPoll, "wingify-settings-poll");
+        this.pollingThread.setDaemon(true);
+        this.pollingThread.start();
     }
 
     /**
@@ -311,7 +350,8 @@ public class WingifyBuilder {
      */
     private void checkAndPoll() {
         String latestSettings = null;
-        while (true) {
+        // Keep polling until shutdown calls stopPolling
+        while (!isPollingStopped) {
             try {
                 // Sleep for the polling interval
                 Thread.sleep(this.options.getPollInterval());
@@ -332,6 +372,11 @@ public class WingifyBuilder {
                     updateSettingsOnBuilder(latestSettings);
                 }
             } catch (InterruptedException e) {
+                // stopPolling interrupts the sleep on purpose, so exit quietly instead of logging an error
+                if (isPollingStopped) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
                 final String finalLatestSettings = latestSettings;
                 loggerService.log(LogLevelEnum.ERROR, "ERROR_UPDATING_SETTINGS", new HashMap<String, Object>() {
                     {
@@ -403,57 +448,87 @@ public class WingifyBuilder {
         return this.settingFileManager;
     }
 
+    /**
+     * Creates the batch event queue. Batching is on by default with 100 events or
+     * 3 seconds. It is skipped when a gateway service is configured or when
+     * isBatchingDisabled is true. User batchEventData values override the defaults,
+     * and invalid values fall back to the defaults.
+     *
+     * @return The instance of this builder.
+     */
     public WingifyBuilder initBatching() {
-        // Check if gatewayService is provided and skip SDK batching if so
-        if (settingFileManager.isGatewayServiceProvided) {
+        // The gateway does its own batching, so the SDK must not batch on top of it
+        if (settingFileManager != null && settingFileManager.isGatewayServiceProvided) {
             loggerService.log(LogLevelEnum.WARN, "Gateway service is configured. Event batching will be handled by the gateway. SDK batching is disabled.");
             return this;
         }
 
-        // Check if batch event data is provided in options
-        if (this.options.getBatchEventData() != null) {
-            int eventsPerRequest = this.options.getBatchEventData().getEventsPerRequest();
-            int requestTimeInterval = this.options.getBatchEventData().getRequestTimeInterval();
-
-            boolean isEventsPerRequestValid = DataTypeUtil.isInteger(eventsPerRequest) && eventsPerRequest > 0 && eventsPerRequest <= Constants.MAX_EVENTS_PER_REQUEST;
-            boolean isRequestTimeIntervalValid = DataTypeUtil.isInteger(requestTimeInterval) && requestTimeInterval >0;
-
-            // Handle invalid data types for individual parameters
-            if (!isEventsPerRequestValid) {
-                loggerService.log(LogLevelEnum.ERROR, "INVALID_EVENTS_PER_REQUEST_VALUE", new HashMap<String, Object>() {
-                    {
-                        put("an", ApiEnum.INIT.getValue());
-                    }
-                });
-                eventsPerRequest = Constants.DEFAULT_EVENTS_PER_REQUEST; // Use default if invalid
-            }
-
-            if (!isRequestTimeIntervalValid) {
-                loggerService.log(LogLevelEnum.ERROR, "INVALID_REQUEST_TIME_INTERVAL_VALUE", new HashMap<String, Object>() {
-                    {
-                        put("an", ApiEnum.INIT.getValue());
-                    }
-                });
-                requestTimeInterval = Constants.DEFAULT_REQUEST_TIME_INTERVAL; // Use default if invalid
-            }
-
-            // Initialize BatchEventQueue for batching
-            BatchEventQueue batchEventQueue = new BatchEventQueue(
-                    eventsPerRequest,
-                    requestTimeInterval,  // Cast to int since the expected type in BatchEventQueue is int
-                    this.options.getBatchEventData().getFlushCallback(),
-                    this.options.getAccountId(),
-                    this.options.getSdkKey(),
-                    loggerService,
-                    settingFileManager
-            );
-
-            this.batchEventQueue = batchEventQueue; // Link to the wingifyClient
-                loggerService.log(LogLevelEnum.DEBUG, "Event Batching initialized successfully in SDK.");
-        } else {
+        // Customer opted out, so every event is sent on its own
+        if (Boolean.TRUE.equals(this.options.getIsBatchingDisabled())) {
             loggerService.log(LogLevelEnum.DEBUG, "Event Batching functionality not initialized. SDK batching is disabled.");
+            return this;
         }
+
+        // Start from the defaults, then take whatever the customer passed in
+        BatchEventData userBatchEventData = this.options.getBatchEventData();
+        int eventsPerRequest = Constants.DEFAULT_EVENTS_PER_REQUEST;
+        int requestTimeInterval = Constants.DEFAULT_REQUEST_TIME_INTERVAL;
+        FlushInterface flushCallback = null;
+        if (userBatchEventData != null) {
+            eventsPerRequest = userBatchEventData.getEventsPerRequest();
+            requestTimeInterval = userBatchEventData.getRequestTimeInterval();
+            flushCallback = userBatchEventData.getFlushCallback();
+        }
+
+        // Batch size must be between 1 and the server limit; anything else falls back to the default
+        if (eventsPerRequest <= 0 || eventsPerRequest > Constants.MAX_EVENTS_PER_REQUEST) {
+            loggerService.log(LogLevelEnum.ERROR, "INVALID_EVENTS_PER_REQUEST_VALUE", new HashMap<String, Object>() {{
+                put("an", ApiEnum.INIT.getValue());
+            }});
+            eventsPerRequest = Constants.DEFAULT_EVENTS_PER_REQUEST;
+        }
+
+        // A zero or negative interval would never fire, so fall back to the default
+        if (requestTimeInterval <= 0) {
+            loggerService.log(LogLevelEnum.ERROR, "INVALID_REQUEST_TIME_INTERVAL_VALUE", new HashMap<String, Object>() {{
+                put("an", ApiEnum.INIT.getValue());
+            }});
+            requestTimeInterval = Constants.DEFAULT_REQUEST_TIME_INTERVAL;
+        }
+
+        // Store the final values back on options so usage stats report what is really used
+        BatchEventData mergedBatchEventData = new BatchEventData();
+        mergedBatchEventData.setEventsPerRequest(eventsPerRequest);
+        mergedBatchEventData.setRequestTimeInterval(requestTimeInterval);
+        mergedBatchEventData.setFlushCallback(flushCallback);
+        this.options.setBatchEventData(mergedBatchEventData);
+
+        // Create the queue; its timer only starts when the first event arrives
+        this.batchEventQueue = new BatchEventQueue(
+                eventsPerRequest,
+                requestTimeInterval,
+                flushCallback,
+                this.options.getAccountId(),
+                this.options.getSdkKey(),
+                loggerService,
+                settingFileManager
+        );
+
+        // Report batching in usage stats only now that the queue is really running
+        if (!Boolean.TRUE.equals(this.options.getIsUsageStatsDisabled())) {
+            UsageStatsUtil.getInstance().markEventBatchingUsed();
+        }
+        loggerService.log(LogLevelEnum.DEBUG, "Event Batching initialized successfully in SDK.");
         return this;
+    }
+
+    /**
+     * Returns whether the settings polling thread is still running.
+     *
+     * @return true when the poll loop has been started and has not yet stopped, false otherwise.
+     */
+    public boolean isPollingThreadAlive() {
+        return this.pollingThread != null && this.pollingThread.isAlive();
     }
 
 }
