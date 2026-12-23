@@ -29,6 +29,7 @@ import java.util.*;
 
 import static com.wingify.utils.CampaignUtil.getBucketingId;
 import static com.wingify.utils.CampaignUtil.getUserIdForLogging;
+import static com.wingify.utils.PostSegmentationUtil.attachCustomAttributesForPostSegmentation;
 
 public class CampaignDecisionService {
 
@@ -159,6 +160,8 @@ public class CampaignDecisionService {
                 put("userId", context.getId());
                 put("campaignKey",campaign.getType().equals(CampaignTypeEnum.AB.getValue()) ? campaign.getKey() : campaign.getName() + "_" + campaign.getRuleKey());
             }});
+            // no segment to satisfy, so every user qualifies and their custom attributes can be sent on the event
+            attachCustomAttributesForPostSegmentation(context);
             return true;
         } else {
             boolean preSegmentationResult = serviceContainer.getSegmentationManager().validateSegmentation(segments, (Map<String, Object>) context.getCustomVariables());
@@ -167,6 +170,10 @@ public class CampaignDecisionService {
                 put("campaignKey",campaign.getType().equals(CampaignTypeEnum.AB.getValue()) ? campaign.getKey() : campaign.getName() + "_" + campaign.getRuleKey());
                 put("status", preSegmentationResult ? "passed" : "failed");
             }});
+            if (preSegmentationResult) {
+                // user cleared the segment, so their custom attributes can be sent on the event
+                attachCustomAttributesForPostSegmentation(context);
+            }
             return preSegmentationResult;
         }
     }

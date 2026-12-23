@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.85.0] - 2026-12-10
+
+### Added
+
+- Added `setCustomAttributes` on the user context. Campaign, feature, and holdout segments can target them with the `custom_attribute` operator, using the same operators as custom variables. When campaign pre-segmentation passes, the campaign has no segment, or the user is forced to a variation, every custom attribute is included on the variation-shown event. Holdout impressions include every custom attribute for both in holdout and not in holdout. Impact analysis impressions include every custom attribute for both Flag On and Flag Off. If the same key is also in custom variables, that value is sent.
+- Added `setPostSegmentationVariables` on the user context to send chosen keys as visitor properties on the variation-shown event, so Wingify reports can be segmented on those values.
+
+  ```java
+  import com.wingify.Wingify;
+  import com.wingify.models.user.WingifyUserContext;
+  import com.wingify.models.user.GetFlag;
+  import com.wingify.models.user.WingifyInitOptions;
+  import java.util.Arrays;
+  import java.util.HashMap;
+  import java.util.Map;
+
+  WingifyInitOptions options = new WingifyInitOptions();
+  options.setAccountId(123456);
+  options.setSdkKey("32-alpha-numeric-sdk-key");
+
+  Wingify client = Wingify.init(options);
+
+  WingifyUserContext context = new WingifyUserContext();
+  context.setId("user-123");
+
+  // Custom variables for targeting with the custom_variable operator
+  Map<String, Object> customVariables = new HashMap<>();
+  customVariables.put("age", 25);
+  context.setCustomVariables(customVariables);
+
+  // Custom attributes for targeting with the custom_attribute operator,
+  // sent on the variation-shown event once the user qualifies
+  Map<String, Object> customAttributes = new HashMap<>();
+  customAttributes.put("plan", "gold");
+  context.setCustomAttributes(customAttributes);
+
+  // Custom variable keys to also send on the variation-shown event
+  context.setPostSegmentationVariables(Arrays.asList("age"));
+
+  GetFlag flag = client.getFlag("feature-key", context);
+  ```
+
 ## [1.80.0] - 2026-11-10
 
 ### Added

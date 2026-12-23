@@ -29,6 +29,7 @@ import java.util.Map;
 
 
 import static com.wingify.utils.DecisionUtil.checkWhitelistingAndPreSeg;
+import static com.wingify.utils.PostSegmentationUtil.attachCustomAttributesForPostSegmentation;
 
 public class RuleEvaluationUtil {
 
@@ -78,6 +79,9 @@ public class RuleEvaluationUtil {
                 decision.put("experimentId", campaign.getId());
                 decision.put("experimentKey", campaign.getKey());
                 decision.put("experimentVariationId", whitelistedObject.getId());
+
+                // force skips campaign pre-segmentation, so register attributes here before the impression is built
+                attachCustomAttributesForPostSegmentation(context);
 
                 // Create payload for the variation shown (to be sent in batch by caller)
                 payload = NetworkUtil.getTrackUserPayloadData(

@@ -44,6 +44,7 @@ import static com.wingify.utils.FunctionUtil.*;
 import static com.wingify.utils.ImpressionUtil.sendImpressionForVariationShown;
 import static com.wingify.utils.ImpressionUtil.sendImpressionForVariationShownInBatch;
 import static com.wingify.utils.ImpressionUtil.sendUsageTrackingEvent;
+import static com.wingify.utils.PostSegmentationUtil.attachCustomAttributesForPostSegmentation;
 
 public class GetFlagAPI {
 
@@ -106,7 +107,8 @@ public class GetFlagAPI {
                                 put("holdoutId", storedIsInHoldoutId.toString());
                             }});
 
-                            // evaluate new holdouts
+                            // evaluate new holdouts, the evaluator has to be primed first as their segments are validated here
+                            serviceContainer.getSegmentationManager().setContextualData(serviceContainer, feature, context);
                             Map<String, Object> holdoutResult = HoldoutUtil.getMatchedHoldouts(serviceContainer, feature, context, storedData);
                             List<Holdout> matchedHoldouts = (List<Holdout>) holdoutResult.get("matchedHoldouts");
                             List<Holdout> notMatchedHoldouts = (List<Holdout>) holdoutResult.get("notMatchedHoldouts");
@@ -624,6 +626,9 @@ public class GetFlagAPI {
                     put("status", finalIsFlagEnabled ? "enabled": "disabled");
                 }
             });
+
+            // impact counts every evaluated user, including those who fail targeting, so reports need the attribute values either way
+            attachCustomAttributesForPostSegmentation(context);
 
             // Create payload for impact campaign
             EventArchPayload impactPayload = NetworkUtil.getTrackUserPayloadData(

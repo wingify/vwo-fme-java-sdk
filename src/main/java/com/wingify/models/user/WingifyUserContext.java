@@ -15,7 +15,9 @@
  */
 package com.wingify.models.user;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static com.wingify.utils.FunctionUtil.generateSessionId;
@@ -27,6 +29,8 @@ public class WingifyUserContext {
     private long sessionId = generateSessionId();
     private Boolean useIdForWeb = false;
     private Map<String, ?> customVariables = new HashMap<>();
+    private Map<String, ?> customAttributes = new HashMap<>();
+    private List<String> postSegmentationVariables = new ArrayList<>();
     private String bucketingSeed;
     private Map<String, ?> platformVariables = new HashMap<>();
 
@@ -72,6 +76,44 @@ public class WingifyUserContext {
 
     public void setCustomVariables(Map<String, ?> customVariables) {
         this.customVariables = customVariables;
+    }
+
+    /**
+     * Returns the custom attributes used by the {@code custom_attribute} segmentation operator.
+     *
+     * @return Map of custom attribute keys to their values.
+     */
+    public Map<String, ?> getCustomAttributes() {
+        return customAttributes;
+    }
+
+    /**
+     * Sets the custom attributes targeted by the {@code custom_attribute} segmentation operator.
+     *
+     * @param customAttributes Map of custom attribute keys to their values.
+     */
+    public void setCustomAttributes(Map<String, ?> customAttributes) {
+        this.customAttributes = customAttributes;
+    }
+
+    /**
+     * Returns the keys that are sent as visitor properties on the variation shown event,
+     * which lets VWO reports be segmented on those values after the impression is recorded.
+     *
+     * @return List of keys registered for post-segmentation.
+     */
+    public List<String> getPostSegmentationVariables() {
+        return postSegmentationVariables;
+    }
+
+    /**
+     * Sets the keys that should be sent as visitor properties on the variation shown event.
+     * Values are resolved from custom variables first and then from custom attributes.
+     *
+     * @param postSegmentationVariables List of keys to register for post-segmentation.
+     */
+    public void setPostSegmentationVariables(List<String> postSegmentationVariables) {
+        this.postSegmentationVariables = postSegmentationVariables;
     }
 
     public Map<String, ?> getVariationTargetingVariables() {

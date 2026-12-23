@@ -40,6 +40,7 @@ import static com.wingify.utils.ImpressionUtil.sendImpressionForVariationShown;
 import static com.wingify.utils.ImpressionUtil.sendImpressionForVariationShownInBatch;
 import static com.wingify.utils.NetworkUtil.createHoldoutPayload;
 import static com.wingify.utils.DataTypeUtil.isNull;
+import static com.wingify.utils.PostSegmentationUtil.attachCustomAttributesForPostSegmentation;
 
 public class HoldoutUtil {
 
@@ -158,6 +159,9 @@ public class HoldoutUtil {
                 });
             }
 
+            // holdout impressions are sent for both in and not in, so reports need the attribute values either way
+            attachCustomAttributesForPostSegmentation(context);
+
             // Determine variationId: HOLDOUT_VARIATION_IN if IN holdout, HOLDOUT_VARIATION_NOT_IN if NOT IN holdout
             int variationId;
             boolean isInHoldout = false;
@@ -250,6 +254,9 @@ public class HoldoutUtil {
             if (!updatedNotInHoldoutIds.contains(holdout.getId()) && !isInHoldoutIds.contains(holdout.getId())) {
                 // update the holdout ids list
                 updatedNotInHoldoutIds.add(holdout.getId());
+
+                // this not in holdout impression is counted in reports, so the attribute values should ride along
+                attachCustomAttributesForPostSegmentation(context);
 
                 EventArchPayload payload = createHoldoutPayload(
                         serviceContainer,

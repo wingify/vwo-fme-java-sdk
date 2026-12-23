@@ -59,6 +59,9 @@ public class SegmentEvaluator {
                 return some(subDsl, properties);
             case CUSTOM_VARIABLE:
                 return segmentOperandEvaluator.evaluateCustomVariableDSL(subDsl, properties);
+            case CUSTOM_ATTRIBUTE:
+                // custom attributes live on the context, so they are read from there instead of the properties passed by the caller
+                return segmentOperandEvaluator.evaluateCustomVariableDSL(subDsl, getCustomAttributesFromContext());
             case USER:
                 return segmentOperandEvaluator.evaluateUserDSL(subDsl.toString(), properties);
             case UA:
@@ -68,6 +71,19 @@ public class SegmentEvaluator {
             default:
                 return false;
         }
+    }
+
+    /**
+     * Reads the custom attributes from the user context so they can be matched like custom variables.
+     *
+     * @return Map of custom attributes, or an empty map when the context carries none.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> getCustomAttributesFromContext() {
+        if (context == null || context.getCustomAttributes() == null) {
+            return Collections.emptyMap();
+        }
+        return (Map<String, Object>) context.getCustomAttributes();
     }
 
     /**

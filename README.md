@@ -215,7 +215,9 @@ Refer to the [official VWO documentation](https://developers.vwo.com/v2/docs/fme
 
 ### User Context
 
-The `VWOContext` object (or `WingifyUserContext` for SDK version 1.50.0 and later) uniquely identifies users and is crucial for consistent feature rollouts. A typical context includes an `id` for identifying the user, set via `setId()`. It can also include other attributes that can be used for targeting and segmentation, such as custom variables (set via `setCustomVariables()`), user agent (set via `setUserAgent()`), IP address (set via `setIpAddress()`), and platform variables (set via `setPlatformVariables()`) for Web Testing pre-segmentation.
+The `VWOContext` object (or `WingifyUserContext` for SDK version 1.50.0 and later) uniquely identifies users and is crucial for consistent feature rollouts. A typical context includes an `id` for identifying the user, set via `setId()`. It can also include other attributes that can be used for targeting and segmentation, such as custom variables (set via `setCustomVariables()`), custom attributes (set via `setCustomAttributes()`), user agent (set via `setUserAgent()`), IP address (set via `setIpAddress()`), and platform variables (set via `setPlatformVariables()`) for Web Testing pre-segmentation.
+
+Custom attributes are matched by the `custom_attribute` operator in campaign, feature, and holdout segments, with the same operators as custom variables. When campaign pre-segmentation passes, the campaign has no segment, or the user is forced to a variation, every pair is included on the variation-shown event so VWO reports can be segmented on those values. Holdout impressions include every custom attribute for both in holdout and not in holdout, because both counts appear in reports. Impact analysis impressions include every custom attribute for both Flag On and Flag Off, because both groups are counted. If the same key is also in custom variables, the custom variable value is sent.
 
 #### Parameters Table
 
@@ -224,7 +226,9 @@ The following table explains all the parameters in the context object:
 | **Parameter**     | **Description**                                                            | **Required** | **Type** |
 | ----------------- | -------------------------------------------------------------------------- | ------------ | -------- |
 | `setId`              | Unique identifier for the user.                                            | Yes          | String   |
-| `setCustomVariables` | Custom attributes for targeting.                                           | No           | Map<String, Object> |
+| `setCustomVariables` | Custom variables for targeting.                                            | No           | Map<String, Object> |
+| `setCustomAttributes` | Custom attributes for targeting. See [User Context](#user-context).       | No           | Map<String, Object> |
+| `setPostSegmentationVariables` | Keys to send as visitor properties on the variation-shown event. Values are read from custom variables first, then custom attributes. | No | List&lt;String&gt; |
 | `setUserAgent`       | User agent string for identifying the user's browser and operating system. | No           | String   |
 | `setIpAddress`       | IP address of the user.                                                    | No           | String   |
 | `setPlatformVariables` | Platform-level data for pre-segmentation (e.g. Web Testing campaign assignments under `webTestingCampaigns`, usually provided by your frontend). | No           | Map<String, ?> |
@@ -264,6 +268,11 @@ Map<String, Object> customVariables = new HashMap<>();
 customVariables.put("age", 25);
 customVariables.put("location", "US");
 context.setCustomVariables(customVariables);
+
+// Custom attributes are targeted by the custom_attribute operator in your segments
+Map<String, Object> customAttributes = new HashMap<>();
+customAttributes.put("plan", "gold");
+context.setCustomAttributes(customAttributes);
 
 context.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36");
 context.setIpAddress("1.1.1.1");

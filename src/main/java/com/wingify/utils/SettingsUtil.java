@@ -99,7 +99,7 @@ public class SettingsUtil {
      */
     private static void addIsGatewayServiceRequiredFlag(Settings settings) {
         // Updated pattern without using lookbehind
-        String patternString = "\\b(country|region|city|os|device_type|browser_string|ua)\\b|\"custom_variable\"\\s*:\\s*\\{\\s*\"name\"\\s*:\\s*\"inlist\\([^)]*\\)\"";
+        String patternString = "\\b(country|region|city|os|device_type|browser_string|ua)\\b|\"(?:custom_variable|custom_attribute)\"\\s*:\\s*\\{\\s*\"name\"\\s*:\\s*\"inlist\\([^)]*\\)\"";
         Pattern pattern = Pattern.compile(patternString);
 
         for (Feature feature : settings.getFeatures()) {
@@ -147,8 +147,8 @@ public class SettingsUtil {
         while (matcher.find()) {
             String match = matcher.group();
             if (match.matches("\\b(country|region|city|os|device_type|browser_string|ua)\\b")) {
-                // Check if within "custom_variable" block
-                if (!isWithinCustomVariable(matcher.start(), jsonSegments)) {
+                // Check if within "custom_variable" or "custom_attribute" block
+                if (!isWithinCustomOperandBlock(matcher.start(), jsonSegments)) {
                     return true;
                 }
             } else {
@@ -159,14 +159,18 @@ public class SettingsUtil {
     }
 
     /**
-     * Helper method to check if a matched segment key is within a "custom_variable" block.
-     * This is used to differentiate between built-in geographic/device targeting and custom variable conditions.
+     * Helper method to check if a matched segment key is within a "custom_variable" or "custom_attribute" block.
+     * This is used to differentiate between built-in geographic/device targeting and user supplied conditions,
+     * as a user is free to name a custom variable or custom attribute "city", "os" and so on.
      * @param startIndex The starting index of the matched segment key in the JSON string.
      * @param input The full JSON string representation of segments.
-     * @return true if the match is within a custom_variable block, false otherwise.
+     * @return true if the match is within a custom_variable or custom_attribute block, false otherwise.
      */
-    private static boolean isWithinCustomVariable(int startIndex, String input) {
-        int index = input.lastIndexOf("\"custom_variable\"", startIndex);
+    private static boolean isWithinCustomOperandBlock(int startIndex, String input) {
+        int customVariableIndex = input.lastIndexOf("\"custom_variable\"", startIndex);
+        int customAttributeIndex = input.lastIndexOf("\"custom_attribute\"", startIndex);
+        // take whichever block starts closest before the match, -1 when neither is present
+        int index = Math.max(customVariableIndex, customAttributeIndex);
         if (index == -1) return false;
 
         int closingBracketIndex = input.indexOf("}", index);

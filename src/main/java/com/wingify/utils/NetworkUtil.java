@@ -18,6 +18,7 @@ package com.wingify.utils;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import com.wingify.ServiceContainer;
@@ -237,6 +238,8 @@ public class NetworkUtil {
             properties.getD().getEvent().getProps().setWingifyMeta(UsageStatsUtil.getInstance().getUsageStats());
         }
 
+        addPostSegmentationVariablesToVisitorProps(properties, context);
+
         serviceContainer.getLoggerService().log(LogLevelEnum.DEBUG, "IMPRESSION_FOR_TRACK_USER", new HashMap<String, Object>() {
             {
                 put("accountId", serviceContainer.getSettingsManager().accountId.toString());
@@ -245,6 +248,34 @@ public class NetworkUtil {
             }
         });
         return properties;
+    }
+
+    /**
+     * Copies the keys registered for post-segmentation onto the visitor properties of the payload,
+     * so Wingify reports can be segmented on those values after the impression is recorded.
+     *
+     * @param payload The event payload whose visitor properties are updated.
+     * @param context The user context holding the registered keys and their values.
+     */
+    private static void addPostSegmentationVariablesToVisitorProps(EventArchPayload payload, WingifyUserContext context) {
+        // if there are no post segmentation variables or the visitor properties are not set, return.
+        List<String> postSegmentationVariables = context.getPostSegmentationVariables();
+        if (postSegmentationVariables == null || postSegmentationVariables.isEmpty() || payload.getD().getVisitor() == null) {
+            return;
+        }
+     
+        Map<String, ?> customVariables = context.getCustomVariables();
+        Map<String, ?> customAttributes = context.getCustomAttributes();
+        Map<String, Object> visitorProps = payload.getD().getVisitor().getProps();
+
+        for (String key : postSegmentationVariables) {
+            // a custom variable wins over a custom attribute when the same key is present in both
+            if (customVariables != null && customVariables.containsKey(key)) {
+                visitorProps.put(key, customVariables.get(key));
+            } else if (customAttributes != null && customAttributes.containsKey(key)) {
+                visitorProps.put(key, customAttributes.get(key));
+            }
+        }
     }
 
     /**
@@ -697,6 +728,9 @@ public class NetworkUtil {
         properties.getD().getEvent().getProps().setVariation(variationId.toString());
         properties.getD().getEvent().getProps().setIsFirst(1);
         properties.getD().getEvent().getProps().setfId(featureId);
+
+        // holdout impressions are variation shown events too, so registered keys ride along on visitor props
+        addPostSegmentationVariablesToVisitorProps(properties, context);
 
         return properties;
     }

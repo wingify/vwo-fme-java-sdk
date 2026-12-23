@@ -127,7 +127,10 @@ public class SegmentationManager {
     } catch (Exception exception) {
       loggerService.log(LogLevelEnum.ERROR, "ERROR_VALIDATING_SEGMENTATION", new HashMap<String, Object>() {{
         put("err", exception.getMessage());
-        putAll(evaluator.serviceContainer.getDebuggerService().getStandardDebugProps());
+        // evaluator may not be primed yet, so debug props are added only when available
+        if (evaluator != null && evaluator.serviceContainer != null) {
+          putAll(evaluator.serviceContainer.getDebuggerService().getStandardDebugProps());
+        }
       }});
       return false;
     }
