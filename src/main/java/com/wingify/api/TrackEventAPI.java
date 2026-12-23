@@ -21,6 +21,7 @@ import com.wingify.packages.logger.enums.LogLevelEnum;
 import com.wingify.ServiceContainer;
 import com.wingify.utils.FunctionUtil;
 import com.wingify.utils.NetworkUtil;
+import com.wingify.utils.RetiredFlagUtil;
 import com.wingify.models.request.EventArchPayload;
 
 import java.util.HashMap;
@@ -50,12 +51,29 @@ public class TrackEventAPI {
                 serviceContainer.getHooksManager().execute(serviceContainer.getHooksManager().get());
                 return true;
             } else {
-                serviceContainer.getLoggerService().log(LogLevelEnum.ERROR, "EVENT_NOT_FOUND", new HashMap<String, Object>() {
-                    {
-                        put("eventName", eventName);
-                        putAll(serviceContainer.getDebuggerService().getStandardDebugProps());
-                    }
-                });
+                // Check if this event belongs to a retired feature flag
+                final boolean isRetiredEvent = RetiredFlagUtil.isEventFromRetiredFlag(
+                    eventName, 
+                    serviceContainer.getSettings()
+                );
+
+                // check whether to send error to dacdn
+                // Case 1: Events from retired flags: suppress sending to dacdn (local log only)
+                // Case 2: Events never linked to any flag: send to dacdn (potential code issue)
+                final boolean shouldSendToDacdn = !isRetiredEvent;
+
+                // always log an error if the event does not exist
+                serviceContainer.getLoggerService().log(
+                    LogLevelEnum.ERROR, 
+                    "EVENT_NOT_FOUND", 
+                    new HashMap<String, Object>() {
+                        {
+                            put("eventName", eventName);
+                            putAll(serviceContainer.getDebuggerService().getStandardDebugProps());
+                        }
+                    },
+                    shouldSendToDacdn
+                );
                 return false;
             }
         } catch (Exception e) {

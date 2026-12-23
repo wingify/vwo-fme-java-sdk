@@ -31,6 +31,7 @@ import com.wingify.packages.logger.enums.LogLevelEnum;
 import com.wingify.services.StorageService;
 import com.wingify.utils.DebuggerServiceUtil;
 import com.wingify.utils.NetworkUtil;
+import com.wingify.utils.RetiredFlagUtil;
 import com.wingify.utils.RuleEvaluationUtil;
 import com.wingify.utils.HoldoutUtil;
 
@@ -278,10 +279,24 @@ public class GetFlagAPI {
          * if feature is not found, return false
          */
         if (feature == null) {
-            serviceContainer.getLoggerService().log(LogLevelEnum.ERROR, "FEATURE_NOT_FOUND", new HashMap<String, Object>() {{
-                put("featureKey", featureKey);
-                putAll(serviceContainer.getDebuggerService().getStandardDebugProps());
-            }});
+            // Check if this feature flag is retired (turned OFF)
+            final boolean isRetiredFlag = RetiredFlagUtil.isFeatureFlagRetired(
+                featureKey, 
+                serviceContainer.getSettings()
+            );
+
+            // If flag is not in retired flag array, then send to dacdn
+            final boolean shouldSendToDacdn = !isRetiredFlag;
+
+            serviceContainer.getLoggerService().log(
+                LogLevelEnum.ERROR, 
+                "FEATURE_NOT_FOUND", 
+                new HashMap<String, Object>() {{
+                    put("featureKey", featureKey);
+                    putAll(serviceContainer.getDebuggerService().getStandardDebugProps());
+                }},
+                shouldSendToDacdn
+            );
             
             // case: feature not found, send usage tracking event
             if (!isVariationShownFired) {

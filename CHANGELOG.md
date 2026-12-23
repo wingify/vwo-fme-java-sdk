@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.80.0] - 2026-11-10
+
+### Added
+
+- Added retiring flags support: suppress sending `FEATURE_NOT_FOUND` and `EVENT_NOT_FOUND` debug events to DaCDN for intentionally retired flags and their events.
+
 ## [1.75.0] - 2026-12-09
 
 ### Added

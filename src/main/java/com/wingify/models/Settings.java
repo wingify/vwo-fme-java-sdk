@@ -18,7 +18,10 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.wingify.constants.Constants;
+import com.wingify.utils.DataTypeUtil;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -64,6 +67,9 @@ public class Settings {
 
     @JsonProperty("alwaysApplySampling")
     private InternalEventSamplingSettings.AlwaysApplySampling alwaysApplySampling;
+
+    @JsonProperty("retiredFlagKeys")
+    private Map<String, List<String>> retiredFlagKeys;
 
     public void setIsTrackingUsageEnabled(Boolean isTrackingUsageEnabled) {
         this.isTrackingUsageEnabled = isTrackingUsageEnabled;
@@ -211,5 +217,60 @@ public class Settings {
 
     public void setAlwaysApplySampling(InternalEventSamplingSettings.AlwaysApplySampling alwaysApplySampling) {
         this.alwaysApplySampling = alwaysApplySampling;
+    }
+
+    /**
+     * Gets the retired flags mapping containing flag keys and their associated events.
+     * Returns an empty map if no retired flags are configured.
+     *
+     * @return map of retired flag key to associated event names
+     */
+    public Map<String, List<String>> getRetiredFlagKeys() {
+        // Absent configuration is treated the same as an empty map
+        if (DataTypeUtil.isNull(retiredFlagKeys) || !DataTypeUtil.isObject(retiredFlagKeys)) {
+            return Collections.emptyMap();
+        }
+        return retiredFlagKeys;
+    }
+
+    /**
+     * Sets the retired flags mapping.
+     *
+     * @param retiredFlagKeys map of retired flag key to event names
+     */
+    public void setRetiredFlagKeys(final Map<String, List<String>> retiredFlagKeys) {
+        this.retiredFlagKeys = retiredFlagKeys;
+    }
+
+    /**
+     * Gets all retired flag key names from the retired flags mapping.
+     *
+     * @return list of retired flag key names
+     */
+    public List<String> getRetiredFlagKeyNames() {
+        final Map<String, List<String>> retiredFlagKeysMapping = getRetiredFlagKeys();
+
+        // Every key in the map represents an intentionally retired flag
+        return new ArrayList<>(retiredFlagKeysMapping.keySet());
+    }
+
+    /**
+     * Gets all event names from retired flags, flattened into a single list.
+     * Useful for quickly checking if an event belongs to any retired flag.
+     *
+     * @return list of all event names from retired flags (may contain duplicates)
+     */
+    public List<String> getRetiredEventNames() {
+        final Map<String, List<String>> retiredFlagKeysMapping = getRetiredFlagKeys();
+        final List<String> allEventNames = new ArrayList<>();
+
+        // Collect events from each flag; skip non-list values so bad settings cannot crash APIs
+        for (final List<String> eventNamesList : retiredFlagKeysMapping.values()) {
+            if (DataTypeUtil.isDefined(eventNamesList) && !eventNamesList.isEmpty()) {
+                allEventNames.addAll(eventNamesList);
+            }
+        }
+
+        return allEventNames;
     }
 }
